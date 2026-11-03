@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Onehourleft" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Onehourleft" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- 카메라 구멍(노치) 영역까지 화면을 꽉 채운다 -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
 </resources>

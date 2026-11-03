@@ -30,16 +30,64 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var screen by rememberSaveable { mutableStateOf("title") }
+            var playerName by rememberSaveable { mutableStateOf("") }
+            var isBoy by rememberSaveable { mutableStateOf(true) }
+            var hairWhite by rememberSaveable { mutableStateOf(false) }
 
             when (screen) {
                 "title" -> TitleScreen(
-                    onNewGame = { screen = "chapter1" },
-                    onLoadGame = { /* TODO: 저장 불러오기 */ },
+                    onNewGame = { screen = "newGame" },
+                    onLoadGame = { screen = "loadGame" },
                     onLeave = { finish() },
                 )
-                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("챕터 1 (방 화면) 준비 중")
-                }
+                "newGame" -> LoadGameScreen(
+                    onBack = { screen = "title" },
+                    onSelectSlot = { screen = "name" },
+                )
+                "name" -> NameScreen(
+                    onBack = { screen = "newGame" },
+                    onNext = { name ->
+                        playerName = name // TODO: 저장
+                        screen = "customize"
+                    },
+                )
+                "customize" -> CustomizePromptScreen(
+                    onBack = { screen = "name" },
+                    onYes = { screen = "gender" },
+                    onNo = { screen = "chapter1" },
+                )
+                "gender" -> GenderScreen(
+                    onBack = { screen = "customize" },
+                    onSelect = { boy ->
+                        isBoy = boy
+                        screen = "hair"
+                    },
+                )
+                "hair" -> HairColorScreen(
+                    isBoy = isBoy,
+                    onBack = { screen = "gender" },
+                    onSelect = { white ->
+                        hairWhite = white
+                        screen = "confirm"
+                    },
+                )
+                "confirm" -> ConfirmCharacterScreen(
+                    isBoy = isBoy,
+                    isWhiteHair = hairWhite,
+                    onNo = { screen = "hair" },
+                    onYes = { screen = "reveal" }, // TODO: 캐릭터 저장
+                )
+                "reveal" -> CharacterRevealScreen(
+                    isBoy = isBoy,
+                    isWhiteHair = hairWhite,
+                    onFinished = { screen = "chapter1" },
+                )
+                "loadGame" -> LoadGameScreen(
+                    onBack = { screen = "title" },
+                    isLoadMode = true,
+                    startWithWarning = true, // 저장 파일이 없으므로 항상 경고창부터
+                )
+                else -> ChapterOneScreen(playerName = playerName)
             }
         }
     }
