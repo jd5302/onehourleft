@@ -52,6 +52,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 // 시선이 향할 침대 옆 협탁(폰이 있는 곳)의 화면상 위치 비율 — 이미지 오른쪽 아래
 private const val PHONE_SPOT_X = 0.97f
@@ -63,7 +66,9 @@ private const val PHONE_SPOT_Y = 0.80f
  * 2) "음..지금 몇 시지?" (대사창, 탭하면 넘어감)
  * 3) 시선이 오른쪽(약 30°)으로 돌아가며 협탁의 폰을 찾고, 손이 폰을 들어 올려 6:00을 보여 준다
  * 4) "아직 학교가려면 멀었네.. 좀 더 잘 수 있겠다.." → 폰을 내리고 다시 눈을 감는다
- * [onSceneEnd]는 눈을 완전히 감은 뒤 호출된다.
+ * 5) 시간이 흐른 뒤 다시 눈을 뜬다 (배경: bg_room, 옆으로 돌아보는 화면 회전 없음). 폰을 들어 7:00을 보고 화들짝 놀란다
+ *    "학교 가는 데 한 시간 걸리는데.. 큰일났다!" → 게임 시작
+ * [onSceneEnd]는 마지막 대사가 끝난 뒤(= 게임 시작 시점) 호출된다.
  */
 @Composable
 fun ChapterOneScreen(
@@ -73,6 +78,8 @@ fun ChapterOneScreen(
     val open = remember { Animatable(0f) }      // 눈: 0 = 감김, 1 = 뜸
     val look = remember { Animatable(0f) }      // 시선 이동: 0 = 정면, 1 = 오른쪽으로 돌아봄
     val phone = remember { Animatable(0f) }     // 폰: 0 = 협탁 위, 1 = 눈앞
+    val startle = remember { Animatable(1f) }   // 깜짝 놀람: 0 = 막 놀란 순간, 1 = 진정됨(평소)
+    var wokeAgain by remember { mutableStateOf(false) } // 다시 일어난 뒤: 배경 bg_room, 폰 7:00
     val finished = rememberUpdatedState(onSceneEnd)
 
     // 대사창 상태
@@ -126,8 +133,29 @@ fun ChapterOneScreen(
         phone.animateTo(0f, tween(700, easing = FastOutSlowInEasing))
         delay(300)
         open.animateTo(0f, tween(1800, easing = FastOutSlowInEasing))
-        delay(600)
-        finished.value()
+        delay(1200)
+
+        // 5) 시간이 흐른 뒤 다시 일어난다: 배경이 bg_room으로 바뀌고 눈을 뜬다
+        wokeAgain = true
+        look.snapTo(0f)
+        open.animateTo(0.5f, tween(900, easing = FastOutSlowInEasing))
+        delay(200)
+        open.animateTo(1f, tween(800, easing = FastOutSlowInEasing))
+        delay(400)
+
+        // 폰을 집어 들어 알람 화면(7:00)을 본다 (이번엔 시선을 옆으로 돌리지 않고 정면 그대로)
+        phone.animateTo(1f, tween(800, easing = FastOutSlowInEasing))
+        delay(700)
+
+        // 6) 깜짝! 화면이 번쩍이며 크게 튀고 흔들린 뒤 대사
+        startle.snapTo(0f)
+        launch { startle.animateTo(1f, tween(900, easing = LinearEasing)) }
+        delay(300)
+        say("헉..! 7시?! 지각이잖아!!")
+        delay(200)
+        say("학교 가는 데 한 시간 걸리는데.. 큰일났다!")
+        delay(300)
+        finished.value() // 여기서부터 게임 시작
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -135,21 +163,48 @@ fun ChapterOneScreen(
         val h = maxHeight
         val l = look.value
 
+        // 깜짝 놀람 연출 값: decay는 놀란 순간 1 → 0으로 빠르게 가라앉고, shake는 그 크기로 좌우 진동한다
+        val st = startle.value
+        val decay = (1f - st) * (1f - st)
+        val shake = sin(st * 70f) * decay
+
         // 방 풍경: 눈 뜬 정도에 따라 흐리고, 시선을 돌리면 오른쪽으로 확대/기울어진다
+        // (처음엔 bg_chapter1, 다시 일어난 뒤에는 bg_room)
         Image(
-            painter = painterResource(R.drawable.bg_room),
+            painter = painterResource(if (wokeAgain) R.drawable.bg_room else R.drawable.bg_chapter1),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
                 .fillMaxSize()
                 .blur(18.dp * (1f - open.value))
                 .graphicsLayer {
-                    transformOrigin = TransformOrigin(PHONE_SPOT_X, PHONE_SPOT_Y)
-                    val s = 1f + 0.6f * l
+                    // 화면 중심을 기준으로 확대/회전하고, 폰 쪽으로 쏠리는 이동은 따로 계산한다.
+                    // 이미지가 화면을 항상 완전히 덮도록 확대 배율과 이동량을 보정해서 검은 가장자리가 안 보이게 한다.
+                    val rot = -6f * l + 1.5f * shake // 고개를 오른쪽으로 기울이는 느낌
+                    val rad = Math.toRadians(rot.toDouble())
+                    val c = abs(cos(rad)).toFloat()
+                    val sn = abs(sin(rad)).toFloat()
+                    val halfW = size.width / 2f
+                    val halfH = size.height / 2f
+                    // 회전한 화면 사각형을 덮으려면 이미지 반폭/반높이가 최소 이만큼 필요하다
+                    val needW = halfW * c + halfH * sn
+                    val needH = halfW * sn + halfH * c
+
+                    val wanted = 1f + 0.6f * l + 0.08f * decay // 놀라면 화면이 순간 확 커진다
+                    val s = maxOf(wanted, needW / halfW, needH / halfH)
+
+                    // PHONE_SPOT 쪽을 기준점으로 확대한 것과 같은 효과를 내는 이동량
+                    val tx = (0.5f - PHONE_SPOT_X) * size.width * (s - 1f) + size.width * 0.012f * shake
+                    val ty = (0.5f - PHONE_SPOT_Y) * size.height * (s - 1f)
+                    val maxTx = (halfW * s - needW).coerceAtLeast(0f)
+                    val maxTy = (halfH * s - needH).coerceAtLeast(0f)
+
+                    transformOrigin = TransformOrigin.Center
                     scaleX = s
                     scaleY = s
-                    rotationZ = -6f * l // 고개를 오른쪽으로 기울이는 느낌
-                    translationX = -size.width * 0.04f * l
+                    rotationZ = rot
+                    translationX = tx.coerceIn(-maxTx, maxTx)
+                    translationY = ty.coerceIn(-maxTy, maxTy)
                 },
         )
 
@@ -164,7 +219,7 @@ fun ChapterOneScreen(
         val pv = phone.value
         if (pv > 0f) {
             Image(
-                painter = painterResource(R.drawable.phone_hand),
+                painter = painterResource(if (wokeAgain) R.drawable.phone_hand2_clean else R.drawable.phone_hand),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -172,14 +227,23 @@ fun ChapterOneScreen(
                     .height(h * 1.0f)
                     .graphicsLayer {
                         // 아래에서 위로 올라오며 살짝 커지고 기울기가 바로잡힌다
-                        translationY = size.height * 0.55f * (1f - pv)
-                        translationX = size.width * 0.15f * (1f - pv)
-                        val sc = 0.85f + 0.15f * pv
+                        translationY = size.height * 0.55f * (1f - pv) - size.height * 0.04f * decay
+                        translationX = size.width * 0.15f * (1f - pv) + size.width * 0.04f * shake
+                        val sc = 0.85f + 0.15f * pv + 0.12f * decay // 놀라면 폰이 눈앞으로 튀어나온다
                         scaleX = sc
                         scaleY = sc
-                        rotationZ = 10f * (1f - pv)
+                        rotationZ = 10f * (1f - pv) + 6f * shake // 손이 덜덜 떨린다
                         alpha = (pv / 0.3f).coerceAtMost(1f)
                     },
+            )
+        }
+
+        // 놀란 순간 화면이 번쩍인다
+        if (decay > 0.01f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = 0.45f * decay * decay))
             )
         }
 

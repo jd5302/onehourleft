@@ -87,7 +87,21 @@ class MainActivity : ComponentActivity() {
                     isLoadMode = true,
                     startWithWarning = true, // 저장 파일이 없으므로 항상 경고창부터
                 )
-                else -> ChapterOneScreen(playerName = playerName)
+                "game" -> FoundWayScreen(
+                    onNextChapter = { screen = "chapter2" },
+                    onHiddenWay = { screen = "chapter4" }, // 요요(숨겨진 길)는 챕터 4로 바로 이동
+                )
+                "chapter2" -> Chapter2Screen(
+                    onNextChapter = { screen = "chapter3" }, // 가방(히든 웨이), cat bus(클리어) 모두 챕터 3으로
+                )
+                "chapter3" -> Chapter3Screen(
+                    onNextChapter = { screen = "chapter4" }, // 파이프(클리어) → 챕터 4
+                )
+                "chapter4" -> Chapter4Screen()
+                else -> ChapterOneScreen(
+                    playerName = playerName,
+                    onSceneEnd = { screen = "game" },
+                )
             }
         }
     }
