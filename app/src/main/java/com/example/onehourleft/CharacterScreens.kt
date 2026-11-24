@@ -84,17 +84,17 @@ fun CustomizePromptScreen(
                 .offset(x(123f), y(105f))
                 .size(x(579f), y(108f))
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.White),
+                .creamCard(RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Do you wana Custiomize\nyour CHARACTER?",
+                text = "Do you wanna Customize\nyour CHARACTER?",
                 maxLines = 2,
                 style = TextStyle(
                     brush = LoadGradient,
                     fontSize = fs(30f),
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = GameFont,
                     letterSpacing = fs(4.2f),
                     textAlign = TextAlign.Center,
                 ),

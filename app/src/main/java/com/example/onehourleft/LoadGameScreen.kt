@@ -39,9 +39,7 @@ import androidx.compose.ui.unit.sp
 private const val DESIGN_W = 824f
 private const val DESIGN_H = 412f
 
-internal val LoadGradient = Brush.horizontalGradient(
-    listOf(Color(0xFF000DFF), Color(0xFF6DF5FF))
-)
+internal val LoadGradient = Brush.horizontalGradient(GameGradient)
 
 private val WarningGradient = Brush.horizontalGradient(
     listOf(Color(0xFFFF0004), Color(0xFFB4B4B4))
@@ -121,7 +119,7 @@ fun LoadGameScreen(
                     .offset(x(189.5f), y(117f))
                     .size(x(445f), y(255f))
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFE3E3E3))
+                    .background(Color(0xFFE4EEFB))
             )
             Box(
                 Modifier.offset(x(117f), y(119f)).size(x(590f), y(183f)),
@@ -134,7 +132,7 @@ fun LoadGameScreen(
                         brush = WarningGradient,
                         fontSize = fs(35f),
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        fontFamily = GameFont,
                         letterSpacing = fs(4.9f),
                         textAlign = TextAlign.Center,
                     ),
@@ -164,7 +162,7 @@ internal fun LoadButton(
     if (onClick != null) m = m.bounceClickable(onClick)
     m = m
         .clip(RoundedCornerShape(14.dp))
-        .background(Color.White)
+        .creamCard(RoundedCornerShape(14.dp))
     Box(m, contentAlignment = Alignment.Center) {
         Text(
             text = text,
@@ -175,7 +173,7 @@ internal fun LoadButton(
                 fontSize = fontSize,
                 fontWeight = FontWeight.Bold,
                 // TODO: Idiqlat 폰트 파일을 넣으면 교체 (TitleScreen과 동일)
-                fontFamily = FontFamily.Serif,
+                fontFamily = GameFont,
                 letterSpacing = spacing,
             ),
         )

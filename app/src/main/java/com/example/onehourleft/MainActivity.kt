@@ -5,7 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,10 +31,16 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+          // 글꼴을 따로 지정하지 않은 모든 글자(대사, 이름 입력, 리포트 등)도 게임 폰트로 나오게 한다
+          ProvideTextStyle(TextStyle(fontFamily = GameFont)) {
             var screen by rememberSaveable { mutableStateOf("title") }
             var playerName by rememberSaveable { mutableStateOf("") }
             var isBoy by rememberSaveable { mutableStateOf(true) }
             var hairWhite by rememberSaveable { mutableStateOf(false) }
+            var resultsText by rememberSaveable { mutableStateOf("") } // 챕터별 결과 (GameRecord.kt의 encodeResults)
+            fun addResult(r: ChapterResult) {
+                resultsText = encodeResults(decodeResults(resultsText).filter { it.chapter != r.chapter } + r)
+            }
 
             when (screen) {
                 "title" -> TitleScreen(
@@ -42,7 +50,10 @@ class MainActivity : ComponentActivity() {
                 )
                 "newGame" -> LoadGameScreen(
                     onBack = { screen = "title" },
-                    onSelectSlot = { screen = "name" },
+                    onSelectSlot = {
+                        resultsText = "" // 새 게임이므로 이전 기록을 지운다
+                        screen = "name"
+                    },
                 )
                 "name" -> NameScreen(
                     onBack = { screen = "newGame" },
@@ -60,7 +71,8 @@ class MainActivity : ComponentActivity() {
                     onBack = { screen = "customize" },
                     onSelect = { boy ->
                         isBoy = boy
-                        screen = "hair"
+                        hairWhite = false // 검은 머리 캐릭터만 있다 → 머리색 고르기 화면은 건너뛴다
+                        screen = "confirm"
                     },
                 )
                 "hair" -> HairColorScreen(
@@ -74,7 +86,7 @@ class MainActivity : ComponentActivity() {
                 "confirm" -> ConfirmCharacterScreen(
                     isBoy = isBoy,
                     isWhiteHair = hairWhite,
-                    onNo = { screen = "hair" },
+                    onNo = { screen = "gender" },
                     onYes = { screen = "reveal" }, // TODO: 캐릭터 저장
                 )
                 "reveal" -> CharacterRevealScreen(
@@ -88,21 +100,35 @@ class MainActivity : ComponentActivity() {
                     startWithWarning = true, // 저장 파일이 없으므로 항상 경고창부터
                 )
                 "game" -> FoundWayScreen(
+                    isBoy = isBoy,
+                    onResult = { addResult(it) },
                     onNextChapter = { screen = "chapter2" },
-                    onHiddenWay = { screen = "chapter4" }, // 요요(숨겨진 길)는 챕터 4로 바로 이동
                 )
                 "chapter2" -> Chapter2Screen(
-                    onNextChapter = { screen = "chapter3" }, // 가방(히든 웨이), cat bus(클리어) 모두 챕터 3으로
+                    isBoy = isBoy,
+                    onResult = { addResult(it) },
+                    onNextChapter = { screen = "chapter3" }, // 버스를 타면(클리어) 챕터 3으로
                 )
                 "chapter3" -> Chapter3Screen(
-                    onNextChapter = { screen = "chapter4" }, // 파이프(클리어) → 챕터 4
+                    onResult = { addResult(it) },
+                    onNextChapter = { screen = "chapter4" }, // 하차벨을 눌러 주면(클리어) 챕터 4로
                 )
-                "chapter4" -> Chapter4Screen()
+                "chapter4" -> Chapter4Screen(
+                    isBoy = isBoy,
+                    onResult = { addResult(it) },
+                    onFinished = { screen = "report" }, // 마지막 챕터가 끝나면 눈치 리포트
+                )
+                "report" -> ReportScreen(
+                    playerName = playerName,
+                    results = decodeResults(resultsText),
+                    onDone = { screen = "title" },
+                )
                 else -> ChapterOneScreen(
                     playerName = playerName,
                     onSceneEnd = { screen = "game" },
                 )
             }
+          }
         }
     }
 }

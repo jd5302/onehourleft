@@ -119,7 +119,7 @@ fun ChapterOneScreen(
 
         // 2) 첫 대사
         delay(400)
-        say("음..지금 몇 시지?")
+        say("Hmm.. what time is it?")
 
         // 3) 오른쪽으로 시선을 돌려 폰을 찾고, 손이 폰을 들어 올린다
         delay(300)
@@ -129,7 +129,7 @@ fun ChapterOneScreen(
         delay(500)
 
         // 4) 두 번째 대사 → 폰을 내리고 다시 눈을 감는다
-        say("아직 학교가려면 멀었네.. 좀 더 잘 수 있겠다..")
+        say("It's still a while before school.. I can sleep a little more..")
         phone.animateTo(0f, tween(700, easing = FastOutSlowInEasing))
         delay(300)
         open.animateTo(0f, tween(1800, easing = FastOutSlowInEasing))
@@ -151,9 +151,9 @@ fun ChapterOneScreen(
         startle.snapTo(0f)
         launch { startle.animateTo(1f, tween(900, easing = LinearEasing)) }
         delay(300)
-        say("헉..! 7시?! 지각이잖아!!")
+        say("Huh..?! It's 7 o'clock?! I'm late!!")
         delay(200)
-        say("학교 가는 데 한 시간 걸리는데.. 큰일났다!")
+        say("It takes an hour to get to school.. I'm in big trouble!")
         delay(300)
         finished.value() // 여기서부터 게임 시작
     }
