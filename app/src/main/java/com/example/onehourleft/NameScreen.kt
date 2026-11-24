@@ -105,7 +105,7 @@ fun NameScreen(
             brush = LoadGradient,
             fontSize = fs(30f),
             fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Serif, // TODO: Idiqlat 폰트
+            fontFamily = GameFont, // TODO: Idiqlat 폰트
             letterSpacing = fs(4.2f),
             textAlign = TextAlign.Center,
         )
@@ -114,7 +114,7 @@ fun NameScreen(
                 .offset(x(251.5f), y(244f))
                 .size(x(321f), y(49f))
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.White),
+                .creamCard(RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) {
             BasicTextField(
