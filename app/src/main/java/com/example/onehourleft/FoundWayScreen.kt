@@ -78,7 +78,7 @@ fun FoundWayScreen(
         )
         picked == BAG -> ChapterClearScreen(
             chapterLabel = "CHAPTER 1 COMPLETE",
-            title = "READY TO GO STATION",
+            title = "READY TO GO TO THE STATION",
             onGo = onNextChapter,
         )
         else -> FoundWayScene(
