@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,12 +29,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.onehourleft.data.SaveSlotEntity
+import com.example.onehourleft.viewmodel.GameViewModel
 
 // 피그마 시안(824 x 412) 기준 좌표를 화면 크기에 맞춰 환산한다.
 private const val DESIGN_W = 824f
@@ -47,13 +49,16 @@ private val WarningGradient = Brush.horizontalGradient(
 
 @Composable
 fun LoadGameScreen(
+    viewModel: GameViewModel? = null,
     onBack: () -> Unit,
     onSelectSlot: (Int) -> Unit = {},
+    onLoadSlot: (SaveSlotEntity) -> Unit = {},
     /** true면 슬롯이 비어 있어 열 수 없는 "불러오기" 모드: 슬롯을 누르면 경고창을 띄운다 */
     isLoadMode: Boolean = false,
     startWithWarning: Boolean = false,
 ) {
     var showWarning by rememberSaveable { mutableStateOf(startWithWarning) }
+    val slots = viewModel?.allSlots?.collectAsState()?.value ?: emptyList()
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.White).clipToBounds()) {
         val w = maxWidth
@@ -66,7 +71,7 @@ fun LoadGameScreen(
         Image(
             painter = painterResource(R.drawable.bg_library),
             contentDescription = null,
-            contentScale = ContentScale.FillBounds, // 화면 전체를 꽉 채움
+            contentScale = ContentScale.FillBounds,
             modifier = Modifier.fillMaxSize().alpha(0.7f),
         )
         // 위쪽 절반 어두운 오버레이
@@ -89,12 +94,30 @@ fun LoadGameScreen(
             text = "LOAD GAME", fontSize = fs(55f), spacing = fs(7.7f),
             onClick = null,
         )
-        // 슬롯 3개
-        listOf(148f, 221f, 298f).forEachIndexed { i, top ->
+        // 슬롯 3개 (slotId 1, 2, 3)
+        listOf(148f, 221f, 298f).forEachIndexed { index, top ->
+            val slotId = index + 1
+            val savedSlot = slots.find { it.slotId == slotId }
+            val label = if (savedSlot != null) {
+                "${savedSlot.playerName} (CH${savedSlot.currentChapter})"
+            } else {
+                "EMPTY FILE"
+            }
+
             LoadButton(
                 x(297f), y(top), x(230f), y(58f),
-                text = "EMPTY FILE", fontSize = fs(30f), spacing = fs(4.2f),
-                onClick = { if (isLoadMode) showWarning = true else onSelectSlot(i) },
+                text = label, fontSize = fs(if (savedSlot != null) 22f else 30f), spacing = fs(4.2f),
+                onClick = {
+                    if (isLoadMode) {
+                        if (savedSlot != null) {
+                            onLoadSlot(savedSlot)
+                        } else {
+                            showWarning = true
+                        }
+                    } else {
+                        onSelectSlot(slotId)
+                    }
+                },
             )
         }
         // BACK
@@ -158,7 +181,6 @@ internal fun LoadButton(
     var m = Modifier
         .offset(left, top)
         .size(width, height)
-    // 배경까지 함께 커지도록 clip/background보다 앞에 둔다
     if (onClick != null) m = m.bounceClickable(onClick)
     m = m
         .clip(RoundedCornerShape(14.dp))
@@ -172,7 +194,6 @@ internal fun LoadButton(
                 brush = brush,
                 fontSize = fontSize,
                 fontWeight = FontWeight.Bold,
-                // TODO: Idiqlat 폰트 파일을 넣으면 교체 (TitleScreen과 동일)
                 fontFamily = GameFont,
                 letterSpacing = spacing,
             ),

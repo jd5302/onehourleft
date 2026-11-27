@@ -3,20 +3,18 @@ package com.example.onehourleft
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ProvideTextStyle
-import androidx.compose.material3.Text
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.onehourleft.viewmodel.GameViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,15 +29,24 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-          // 글꼴을 따로 지정하지 않은 모든 글자(대사, 이름 입력, 리포트 등)도 게임 폰트로 나오게 한다
           ProvideTextStyle(TextStyle(fontFamily = GameFont)) {
+            val gameViewModel: GameViewModel = viewModel()
             var screen by rememberSaveable { mutableStateOf("title") }
+            var selectedSlotId by rememberSaveable { mutableIntStateOf(1) }
             var playerName by rememberSaveable { mutableStateOf("") }
             var isBoy by rememberSaveable { mutableStateOf(true) }
             var hairWhite by rememberSaveable { mutableStateOf(false) }
-            var resultsText by rememberSaveable { mutableStateOf("") } // 챕터별 결과 (GameRecord.kt의 encodeResults)
-            fun addResult(r: ChapterResult) {
+            var resultsText by rememberSaveable { mutableStateOf("") }
+
+            fun addResult(r: ChapterResult, nextChapter: Int) {
                 resultsText = encodeResults(decodeResults(resultsText).filter { it.chapter != r.chapter } + r)
+                gameViewModel.recordChapterResult(
+                    chapter = r.chapter,
+                    success = r.success,
+                    reactionMs = r.reactionMs,
+                    attempts = r.attempts,
+                    nextChapter = nextChapter
+                )
             }
 
             when (screen) {
@@ -49,29 +56,35 @@ class MainActivity : ComponentActivity() {
                     onLeave = { finish() },
                 )
                 "newGame" -> LoadGameScreen(
+                    viewModel = gameViewModel,
                     onBack = { screen = "title" },
-                    onSelectSlot = {
-                        resultsText = "" // 새 게임이므로 이전 기록을 지운다
+                    onSelectSlot = { slotId ->
+                        selectedSlotId = slotId
+                        gameViewModel.selectSlot(slotId)
+                        resultsText = ""
                         screen = "name"
                     },
                 )
                 "name" -> NameScreen(
                     onBack = { screen = "newGame" },
                     onNext = { name ->
-                        playerName = name // TODO: 저장
+                        playerName = name
                         screen = "customize"
                     },
                 )
                 "customize" -> CustomizePromptScreen(
                     onBack = { screen = "name" },
                     onYes = { screen = "gender" },
-                    onNo = { screen = "chapter1" },
+                    onNo = {
+                        gameViewModel.startNewGame(selectedSlotId, playerName, isBoy)
+                        screen = "chapter1"
+                    },
                 )
                 "gender" -> GenderScreen(
                     onBack = { screen = "customize" },
                     onSelect = { boy ->
                         isBoy = boy
-                        hairWhite = false // 검은 머리 캐릭터만 있다 → 머리색 고르기 화면은 건너뛴다
+                        hairWhite = false
                         screen = "confirm"
                     },
                 )
@@ -87,36 +100,60 @@ class MainActivity : ComponentActivity() {
                     isBoy = isBoy,
                     isWhiteHair = hairWhite,
                     onNo = { screen = "gender" },
-                    onYes = { screen = "reveal" }, // TODO: 캐릭터 저장
+                    onYes = {
+                        gameViewModel.startNewGame(
+                            slotId = selectedSlotId,
+                            playerName = playerName,
+                            isBoy = isBoy
+                        )
+                        screen = "reveal"
+                    },
                 )
                 "reveal" -> CharacterRevealScreen(
                     isBoy = isBoy,
                     isWhiteHair = hairWhite,
-                    onFinished = { screen = "chapter1" },
+                    onFinished = { 
+                        screen = "chapter1" 
+                    },
                 )
                 "loadGame" -> LoadGameScreen(
+                    viewModel = gameViewModel,
                     onBack = { screen = "title" },
                     isLoadMode = true,
-                    startWithWarning = true, // 저장 파일이 없으므로 항상 경고창부터
+                    startWithWarning = false,
+                    onLoadSlot = { slot ->
+                        selectedSlotId = slot.slotId
+                        playerName = slot.playerName
+                        isBoy = slot.isBoy
+                        gameViewModel.loadGame(slot.slotId) {
+                            screen = when (slot.currentChapter) {
+                                1 -> "chapter1"
+                                2 -> "chapter2"
+                                3 -> "chapter3"
+                                4 -> "chapter4"
+                                else -> "report"
+                            }
+                        }
+                    }
                 )
                 "game" -> FoundWayScreen(
                     isBoy = isBoy,
-                    onResult = { addResult(it) },
+                    onResult = { addResult(it, nextChapter = 2) },
                     onNextChapter = { screen = "chapter2" },
                 )
                 "chapter2" -> Chapter2Screen(
                     isBoy = isBoy,
-                    onResult = { addResult(it) },
-                    onNextChapter = { screen = "chapter3" }, // 버스를 타면(클리어) 챕터 3으로
+                    onResult = { addResult(it, nextChapter = 3) },
+                    onNextChapter = { screen = "chapter3" },
                 )
                 "chapter3" -> Chapter3Screen(
-                    onResult = { addResult(it) },
-                    onNextChapter = { screen = "chapter4" }, // 하차벨을 눌러 주면(클리어) 챕터 4로
+                    onResult = { addResult(it, nextChapter = 4) },
+                    onNextChapter = { screen = "chapter4" },
                 )
                 "chapter4" -> Chapter4Screen(
                     isBoy = isBoy,
-                    onResult = { addResult(it) },
-                    onFinished = { screen = "report" }, // 마지막 챕터가 끝나면 눈치 리포트
+                    onResult = { addResult(it, nextChapter = 5) },
+                    onFinished = { screen = "report" },
                 )
                 "report" -> ReportScreen(
                     playerName = playerName,
