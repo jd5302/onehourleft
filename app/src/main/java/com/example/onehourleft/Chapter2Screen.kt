@@ -137,7 +137,7 @@ fun Chapter2Screen(
     when (result) {
         true -> ChapterClearScreen(
             chapterLabel = "CHAPTER 2 COMPLETE",
-            title = "READY TO GO NEXT STATION",
+            title = "READY TO GO TO THE NEXT STATION",
             onGo = onNextChapter,
         )
         false -> GameOverScreen(

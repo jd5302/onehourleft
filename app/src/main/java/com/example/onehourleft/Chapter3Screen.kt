@@ -111,7 +111,7 @@ fun Chapter3Screen(
     when (result) {
         true -> ChapterClearScreen(
             chapterLabel = "CHAPTER 3 COMPLETE",
-            title = "READY TO GO Building 310",
+            title = "READY TO GO TO Building 310",
             onGo = onNextChapter,
         )
         false -> GameOverScreen(

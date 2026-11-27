@@ -216,7 +216,7 @@ fun FoundWayScene(
             contentAlignment = Alignment.TopCenter,
         ) {
             Text(
-                text = "Found way to go",
+                text = "Find a way to go",
                 textAlign = TextAlign.Center,
                 modifier = Modifier.offset(y = 4 * v),
                 style = TextStyle(
