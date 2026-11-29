@@ -132,7 +132,7 @@ fun Chapter4Screen(
         true -> ChapterClearScreen(
             chapterLabel = "CHAPTER 4 COMPLETE",
             title = "READY FOR CLASS",
-            onGo = onFinished, // 마지막 챕터: 눈치 리포트로
+            onGo = onFinished, // 챕터 5로
         )
         false -> GameOverScreen(
             message = failMessage,

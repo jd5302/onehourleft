@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
                                 2 -> "chapter2"
                                 3 -> "chapter3"
                                 4 -> "chapter4"
+                                5 -> "chapter5"
                                 else -> "report"
                             }
                         }
@@ -153,7 +154,11 @@ class MainActivity : ComponentActivity() {
                 "chapter4" -> Chapter4Screen(
                     isBoy = isBoy,
                     onResult = { addResult(it, nextChapter = 5) },
-                    onFinished = { screen = "report" },
+                    onFinished = { screen = "chapter5" }, // 챕터 4를 끝내면 챕터 5로
+                )
+                "chapter5" -> Chapter5Screen(
+                    onResult = { addResult(it, nextChapter = 6) }, // 6 = 모두 끝남 (이어하기 하면 리포트로)
+                    onFinished = { screen = "report" }, // 마지막 챕터가 끝나면 눈치 리포트
                 )
                 "report" -> ReportScreen(
                     playerName = playerName,
