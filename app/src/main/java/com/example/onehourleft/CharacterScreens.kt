@@ -88,7 +88,7 @@ fun CustomizePromptScreen(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Do you wanna Customize\nyour CHARACTER?",
+                text = "Would you like to Customize\nyour CHARACTER?",
                 maxLines = 2,
                 style = TextStyle(
                     brush = LoadGradient,
