@@ -162,6 +162,7 @@ private fun BounceButton(
                 indication = null,
             ) {
                 if (scale.isRunning) return@clickable
+                ButtonSound.play()
                 scope.launch {
                     scale.animateTo(1.12f, tween(100))
                     scale.animateTo(1f, tween(100))

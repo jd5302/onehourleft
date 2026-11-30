@@ -38,6 +38,13 @@ const val WHITE_FADE_MS = 2_000L
 fun whiteAlpha(elapsedMs: Long, limitMs: Long = TIME_LIMIT_MS): Float =
     ((elapsedMs - (limitMs - WHITE_FADE_MS)).toFloat() / WHITE_FADE_MS).coerceIn(0f, 1f)
 
+/** 챕터마다 제한시간이 다르다 (눈치 점수의 "빨리" 기준). 챕터 5는 복도를 걸어가야 해서 더 길다. */
+fun chapterLimitMs(chapter: Int): Long = when (chapter) {
+    5 -> 20_000L   // 복도를 걸어가야 한다
+    7 -> 4_000L    // 졸기 시작한 푸앙이를 깨우기까지 걸린 평균 시간
+    else -> TIME_LIMIT_MS
+}
+
 /** 두 사각형이 겹치는지 */
 fun rectsOverlap(
     ax: Float, ay: Float, aw: Float, ah: Float,
@@ -49,7 +56,7 @@ fun nunchiScore(results: List<ChapterResult>): Int {
     if (results.isEmpty()) return 0
     val avg = results.map {
         if (!it.success) 0f
-        else (70f + 30f * (1f - it.reactionMs.toFloat() / TIME_LIMIT_MS).coerceIn(0f, 1f) - 10f * (it.attempts - 1))
+        else (70f + 30f * (1f - it.reactionMs.toFloat() / chapterLimitMs(it.chapter)).coerceIn(0f, 1f) - 10f * (it.attempts - 1))
             .coerceAtLeast(0f)
     }.average()
     return avg.roundToInt()

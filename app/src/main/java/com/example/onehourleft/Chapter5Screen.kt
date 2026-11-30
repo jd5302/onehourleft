@@ -1,17 +1,20 @@
 package com.example.onehourleft
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -20,358 +23,379 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.times
+import kotlinx.coroutines.delay
+import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.exp
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
-// ───────── 챕터 5: 교수님 필기 찍기 ─────────
-// 수업 시간. 교수님이 스크린에 띄운 필기(왼쪽 단 / 오른쪽 단)를 폰 카메라로 찍으려는데, 앞자리 푸앙이가 큰 등으로 가리고 있다.
-// 조이스틱으로 폰을 왼쪽/오른쪽으로 돌리면, 앞의 푸앙이도 같은 쪽으로 머리를 기울여 그쪽 필기를 계속 가린다.
-//   (폰을 왼쪽으로 돌리면 푸앙이도 왼쪽으로, 오른쪽으로 돌리면 오른쪽으로)
+// ───────────────────────────────────────────────────────────────────────────────────────────────
+// 챕터 5 — Dodge Puang! (복도에서 서 있는 푸앙이를 피해 강의실로)
 //
-// 눈치: 처음 7초 동안은 푸앙이가 폰을 바로바로 따라와서 어느 쪽을 찍어도 가려진다.
-//       그런데 7초쯤부터 푸앙이가 오른쪽으로만 고개를 기울이게 된다. (폰을 왼쪽으로 돌려도 왼쪽으로는 따라오지 않는다)
-//       그러면 왼쪽 필기가 드러나므로, 자연스럽게 왼쪽을 찍으면 성공한다.
-//       오른쪽을 찍으면 푸앙이 머리에 그대로 가려진다. 성공하면 "교수님만 찍힌" 사진이 나온다.
+//  1) 도입: 복도 앞에 선 주인공 뒷모습과 대화창 ("사람들이 길을 막고 있다. 돌아서 가 보자!"). 화면을 누르면 시작.
+//  2) 게임: 복도를 옆에서 본 장면 (Figma 824×412 프레임 두 장을 이어 붙인 가로로 긴 복도).
+//     가상 조이스틱으로 복도 바닥 위를 걸어 726호 문 앞까지 가서 OPEN 버튼으로 들어간다. 복도를 오가는 푸앙이에게 닿으면 실패.
+//     제한시간 안에 못 가면 화면이 하얘지며 실패.
+//  3) 문을 열고 들어가면 "CHAPTER 5 COMPLETE / WAY TO GO CLASS" 화면 → 챕터 6.
+// 좌표는 모두 Figma 프레임(824×412) 기준이고, 복도 전체(월드)는 가로 두 장 = 1648.
+// ───────────────────────────────────────────────────────────────────────────────────────────────
 
-// 모든 좌표는 ch5를 절반으로 줄인 1376×768 이미지 기준 픽셀이다 (ch5_bg / ch5_puang / ch5_hand 모두 같은 좌표계)
-private const val E_W = 1376f
-private const val E_H = 768f
+private const val F_W = 824f
+private const val F_H = 412f
+private const val WORLD_W = F_W * 2f
 
-// 층 위치 (왼쪽 위 x, y)
-private const val PUANG_X = 493f
-private const val PUANG_Y = 147f
-private const val HAND_X = 498f
-private const val HAND_Y = 408f
+// 복도 바닥: 발이 닿는 y의 범위
+private const val FLOOR_TOP = 328f     // 복도 바닥 타일이 시작되는 선(문 아래)보다 아래만 걸을 수 있다
+private const val FLOOR_BOTTOM = 404f
+private const val SCALE_FAR = 0.88f   // 바닥 안쪽(위)일수록 조금 작게
+private const val SCALE_NEAR = 1.0f
 
-// 푸앙이 머리 기울기: 몸통 아래(책상)를 축으로, 최대 이만큼 기울고 옆으로 밀린다 (1 = 오른쪽 끝, -1 = 왼쪽 끝)
-private val PUANG_PIVOT = Offset(694f, 690f)
-private const val PUANG_TILT_DEG = 12f
-private const val PUANG_SHIFT = 40f
+// 플레이어 / 푸앙이 그림 크기 (프레임 단위, 크기 1.0일 때)
+private const val PLAYER_W = 100f
+private const val PLAYER_H = 150f
+private const val PUANG_W = 82f
+private const val PUANG_H = 142f
 
-// 폰을 돌릴 때: 손이 옆으로 밀리고 기울어진다
-private val HAND_PIVOT = Offset(610f, 768f)
-private const val HAND_SHIFT = 60f
-private const val HAND_TURN_DEG = 6f
-private const val TURN_SPEED = 1.5f // 조이스틱을 끝까지 밀었을 때 초당 돌아가는 양 (-1 ~ 1 범위)
+private const val START_X = 70f
+private const val DOOR_X = F_W + 697f          // 726호 문 가운데 (두 번째 복도 그림에서 재 본 값)
+private const val DOOR_REACH = 75f             // 문 가운데에서 이 거리 안이면 OPEN 버튼이 나온다
+private const val MAX_X = DOOR_X + 40f         // 이보다 오른쪽(복도 끝)으로는 갈 수 없다
+private const val ENTER_MS = 800L              // OPEN을 누른 뒤 문으로 들어가는(어두워지는) 시간
+private const val SPEED_X = 200f
+private const val SPEED_Y = 105f
+private const val WALK_HZ = 2.2f
 
-// 푸앙이가 폰을 따라오는 방식
-private const val DELAY_S = 0.25f          // 폰이 가리킨 곳을 이만큼 늦게 바라본다 (거의 바로 따라온다)
-private const val FOLLOW_SMOOTH = 8f       // 머리가 움직이는 부드러움
-private const val RIGHT_ONLY_AT_S = 7f     // 이때쯤부터 푸앙이가 오른쪽으로만 기울인다
-private const val RIGHT_ONLY_RAMP_S = 1f   // 바뀌는 데 걸리는 시간 (6.5 ~ 7.5초)
-private const val RIGHT_REST = 0.6f        // 그 뒤로는 적어도 이만큼 오른쪽으로 기울어 있다 (폰을 오른쪽으로 더 돌리면 더 기운다)
+// 닿는 판정: 발밑 타원 두 개가 겹치면 부딪힌 것 (반지름 = 플레이어 + 푸앙이)
+private const val HIT_RX = 26f
+private const val HIT_RY = 10f
 
-// 폰 촬영 화면(손 층의 좌표계, 손과 함께 움직임): 이 안에 지금 장면이 비친다
-private const val VF_L = 628f
-private const val VF_T = 436f
-private const val VF_R = 748f
-private const val VF_B = 620f
-private const val VF_ZOOM = 0.6f
-private const val VF_CENTER_X = 679f // 보여 줄 장면의 중심 (스크린 가운데)
-private const val VF_CENTER_Y = 232f
-private const val VF_PAN = 240f      // 폰을 왼쪽 끝까지 돌리면 촬영 화면이 교수님 쪽까지 간다 (오른쪽 끝이면 오른쪽 학생들 쪽)
+private const val LIMIT_MS = 20_000L      // 이 시간이 지나면 화면이 완전히 하얘진다 (끝나기 2초 전부터 서서히)
+private const val STUN_MS = 800L          // 부딪히면 이만큼 잠깐 멈춘다 (쿵!)
+private const val INVULN_MS = 1200L       // 멈춘 뒤 이 시간 동안은 또 부딪히지 않는다
+private const val KNOCKBACK = 36f         // 부딪히면 푸앙이 반대쪽으로 이만큼 밀려난다
 
-// 판정: 폰이 이만큼 이상 한쪽을 향해야 "그쪽을 찍는다"고 본다. 그쪽 필기가 이 비율 이상 보이면 성공
-private const val AIM_MIN = 0.4f
-private const val CLEAR_VISIBLE = 0.70f
+private const val MSG_LATE = "Class started before you got through."
+private const val STORY = "What room was it again...? Oh right, Room 726!"
 
-/**
- * 푸앙이가 기울어진 정도(-1 ~ 1)에 따라 보이는 필기의 비율. ch5_puang를 기울여 직접 재 본 값이다 (9칸: -1, -0.75, ... , 1).
- * 푸앙이가 왼쪽으로 기울면 오른쪽 필기가 드러나고, 오른쪽으로 기울면 왼쪽 필기가 드러난다.
- */
-private val VISIBLE_LEFT = floatArrayOf(0.479f, 0.543f, 0.550f, 0.491f, 0.541f, 0.600f, 0.724f, 0.866f, 0.962f)
-private val VISIBLE_RIGHT = floatArrayOf(0.866f, 0.733f, 0.586f, 0.523f, 0.470f, 0.520f, 0.549f, 0.477f, 0.450f)
+/** 복도를 오가는 푸앙이: 중심 [x]에서 좌우로 [amp]만큼 왔다 갔다 한다. 속도[speed](프레임 단위/초)는 푸앙이마다 다르다. */
+private class PuangSpot(val res: Int, val x: Float, val y: Float, val amp: Float, val speed: Float, val phase: Float)
 
-private fun visibleOf(table: FloatArray, f: Float): Float {
-    val x = ((f.coerceIn(-1f, 1f) + 1f) * 4f)
-    val i = x.toInt().coerceIn(0, 7)
-    val t = x - i
-    return table[i] + (table[i + 1] - table[i]) * t
-}
+private fun puangX(p: PuangSpot, elapsedMs: Long): Float =
+    p.x + p.amp * sin(p.speed / p.amp * (elapsedMs / 1000f) + p.phase)
 
-private const val SHOT_HOLD_MS = 1400L        // 실패: 한마디 보여 주고 결과 화면까지
-private const val PHOTO_HOLD_MS = 3800L       // 성공: 찍힌 사진(교수님만!)을 보여 주는 시간
-private const val FLASH_MS = 350L
+/** 지금 오른쪽으로 가는 중인가 */
+private fun puangFacingRight(p: PuangSpot, elapsedMs: Long): Boolean =
+    kotlin.math.cos(p.speed / p.amp * (elapsedMs / 1000f) + p.phase) >= 0f
 
-private const val MSG_BLOCKED = "All you got was a photo of a Puang's head."
-private const val MSG_TIMEOUT = "Class ended before you got the shot."
+// 복도 바닥(y 330~402)에만 있는 푸앙이들. 위쪽/아래쪽 줄을 번갈아 서서 왔다 갔다 하므로, 타이밍을 보고 지나가야 한다.
+private val PUANGS = listOf(
+    PuangSpot(R.drawable.ch5n_puang_phone, 330f, 345f, 70f, 38f, 0.0f),
+    PuangSpot(R.drawable.ch5n_puang_backpack, 490f, 394f, 80f, 62f, 1.7f),
+    PuangSpot(R.drawable.ch5n_puang_reading, 650f, 350f, 60f, 26f, 3.1f),
+    PuangSpot(R.drawable.ch5n_puang_glasses, 810f, 396f, 90f, 78f, 0.6f),
+    PuangSpot(R.drawable.ch5n_puang_jacket, 970f, 342f, 80f, 52f, 2.4f),
+    PuangSpot(R.drawable.ch5n_puang_walking, 1130f, 392f, 100f, 90f, 4.0f),
+    PuangSpot(R.drawable.ch5n_puang_backpack, 1290f, 348f, 70f, 44f, 5.2f),
+    PuangSpot(R.drawable.ch5n_puang_phone, 1390f, 394f, 50f, 40f, 1.1f),
+)
 
 @Composable
 fun Chapter5Screen(
+    isBoy: Boolean = true,
     onResult: (ChapterResult) -> Unit = {},
     onFinished: () -> Unit = {},
 ) {
+    var intro by remember { mutableStateOf(true) }
     var result by remember { mutableStateOf<Boolean?>(null) } // null = 플레이 중, true = 성공, false = 실패
     var failures by remember { mutableIntStateOf(0) }
-    var failMessage by remember { mutableStateOf(MSG_BLOCKED) }
+    var failMessage by remember { mutableStateOf(MSG_LATE) }
 
     when (result) {
         true -> ChapterClearScreen(
             chapterLabel = "CHAPTER 5 COMPLETE",
-            title = "NOTES SECURED",
-            onGo = onFinished, // 마지막 챕터: 눈치 리포트로
+            title = "WAY TO GO CLASS",
+            onGo = onFinished, // 챕터 6으로
         )
         false -> GameOverScreen(
             message = failMessage,
-            onOkay = { result = null }, // 장면이 새로 만들어져 처음부터 다시
+            onOkay = { result = null }, // 장면이 새로 만들어져 처음부터 다시 (도입은 건너뛴다)
         )
-        null -> NotesScene { success, reactionMs, timedOut ->
-            failMessage = if (timedOut) MSG_TIMEOUT else MSG_BLOCKED
-            if (success) {
-                onResult(ChapterResult(5, success = true, reactionMs = reactionMs, attempts = failures + 1))
-            } else {
-                failures += 1
-                onResult(ChapterResult(5, success = false, reactionMs = reactionMs, attempts = failures))
+        null -> if (intro) {
+            IntroScene(isBoy) { intro = false }
+        } else {
+            HallwayScene(isBoy) { success, reactionMs, late ->
+                failMessage = MSG_LATE
+                if (success) {
+                    onResult(ChapterResult(5, success = true, reactionMs = reactionMs, attempts = failures + 1))
+                } else {
+                    failures += 1
+                    onResult(ChapterResult(5, success = false, reactionMs = reactionMs, attempts = failures))
+                }
+                result = success
             }
-            result = success
         }
     }
 }
 
+// ───────── 도입 ─────────
+
 @Composable
-private fun NotesScene(onFinished: (success: Boolean, reactionMs: Long, timedOut: Boolean) -> Unit) {
-    var dir by remember { mutableFloatStateOf(0f) }          // 조이스틱 좌우
-    var aim by remember { mutableFloatStateOf(0f) }          // 폰이 돌아간 정도 (-1 왼쪽 ~ 1 오른쪽)
-    var follow by remember { mutableFloatStateOf(0f) }       // 푸앙이의 기울기 (폰이 가리킨 곳을 조금 늦게 따라간다)
+private fun IntroScene(isBoy: Boolean, onDone: () -> Unit) {
+    var shown by remember { mutableIntStateOf(0) } // 지금까지 나온 글자 수
+    LaunchedEffect(Unit) {
+        while (shown < STORY.length) {
+            delay(32)
+            shown++
+        }
+    }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                if (shown < STORY.length) shown = STORY.length else onDone() // 첫 탭은 글을 끝까지, 다음 탭은 시작
+            },
+    ) {
+        val u = maxWidth / F_W
+        val v = maxHeight / F_H
+        Image(
+            painter = painterResource(R.drawable.ch5n_intro_bg),
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // 주인공 뒷모습 (Figma 프레임 그대로: 왼쪽 위에서 시작해 대화창 뒤로 이어진다)
+        Image(
+            painter = painterResource(if (isBoy) R.drawable.ch5n_boy_back else R.drawable.ch5n_girl_back),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.TopStart,
+            modifier = Modifier.offset(0.dp, 62f * v).size(316f * u, 350f * v),
+        )
+        // 대화창: 반투명 흰 바탕에 파란 테두리
+        val boxShape = RoundedCornerShape(12f * u)
+        Box(
+            Modifier
+                .offset(120f * u, 274f * v)
+                .size(585f * u, 100f * v)
+                .background(Color.White.copy(alpha = 0.78f), boxShape)
+                .border(2.dp, Color(0xFF3B9CFF), boxShape),
+        ) {
+            Text(
+                text = STORY.take(shown),
+                color = GameBlue,
+                fontFamily = GameFont,
+                fontWeight = FontWeight.Bold,
+                style = TextStyle(fontSize = (15f * u.value).sp, lineHeight = (19f * u.value).sp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 18f * u, vertical = 12f * v),
+            )
+        }
+    }
+}
+
+// ───────── 게임: 복도 ─────────
+
+@Composable
+private fun HallwayScene(isBoy: Boolean, onFinished: (success: Boolean, reactionMs: Long, late: Boolean) -> Unit) {
+    val sprite = remember(isBoy) { playerSprite(isBoy) }
+    var dir by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var px by remember { mutableFloatStateOf(START_X) }
+    var py by remember { mutableFloatStateOf(368f) }
     var elapsedMs by remember { mutableLongStateOf(0L) }
-    var shotAt by remember { mutableLongStateOf(-1L) }       // 촬영 버튼을 누른 시각 (안 눌렀으면 -1)
-    var shotClear by remember { mutableStateOf(false) }      // 그 순간 찍으려던 쪽 필기가 잘 보였나
-    val finish by rememberUpdatedState(onFinished)
-    val shooting by remember { derivedStateOf { shotAt >= 0 } }
-    val showVerdict by remember { derivedStateOf { shotAt >= 0 && elapsedMs >= shotAt + FLASH_MS } } // 번쩍임이 가라앉은 뒤
+    var facingRight by remember { mutableStateOf(true) }
+    var walkPhase by remember { mutableFloatStateOf(0f) }
+    var bumped by remember { mutableStateOf(false) }
+    var openAt by remember { mutableLongStateOf(-1L) }   // OPEN을 누른 시각 (-1 = 아직)
+    val nearDoor by remember { derivedStateOf { abs(px - DOOR_X) <= DOOR_REACH } }
+    val camX by remember { derivedStateOf { (px - F_W / 2f).coerceIn(0f, WORLD_W - F_W) } }
+    val frameCount = sprite.walkFrames.size
+    val walkFrame by remember(frameCount) {
+        derivedStateOf { ((walkPhase / (2f * PI.toFloat())) * frameCount).toInt().mod(frameCount) }
+    }
+
+    DisposableEffect(Unit) { onDispose { WalkSound.stop() } }
 
     LaunchedEffect(Unit) {
-        // 폰이 어디를 향했는지 기록해 두고, 푸앙이는 그중 조금 전 기록을 따라간다
-        val histT = ArrayList<Long>()
-        val histA = ArrayList<Float>()
-        fun aimAt(tMs: Long): Float {
-            if (histT.isEmpty() || tMs <= histT[0]) return histA.firstOrNull() ?: 0f
-            var i = histT.size - 1
-            while (i > 0 && histT[i] > tMs) i--
-            return histA[i]
-        }
         var last = withFrameNanos { it }
+        var stunUntil = -1L    // 이 시각까지 멈춰 있다
+        var invulnUntil = -1L  // 이 시각까지는 또 부딪히지 않는다
         while (true) {
             val now = withFrameNanos { it }
             val dt = (now - last) / 1_000_000_000f
             last = now
             elapsedMs += (dt * 1000f).toLong()
 
-            if (shotAt < 0) {
-                aim = (aim + dir * TURN_SPEED * dt).coerceIn(-1f, 1f)
+            // 부딪힌 직후에는 잠깐 멈춘다 (쿵!). 이 동안 조이스틱은 먹지 않는다.
+            val entering = openAt >= 0
+            val stunned = elapsedMs < stunUntil || entering
+            val bumpedNow = elapsedMs < stunUntil
+            if (bumped != bumpedNow) bumped = bumpedNow
+            val dx = if (stunned) 0f else dir.x
+            val dy = if (stunned) 0f else dir.y
+            val moving = abs(dx) > 0.1f || abs(dy) > 0.1f
+            px = (px + dx * SPEED_X * dt).coerceIn(30f, MAX_X)
+            py = (py + dy * SPEED_Y * dt).coerceIn(FLOOR_TOP, FLOOR_BOTTOM)
+            if (moving) walkPhase += dt * WALK_HZ * 2f * PI.toFloat() else walkPhase = 0f
+            if (dx > 0.15f) facingRight = true else if (dx < -0.15f) facingRight = false
+
+            // 걸음 소리: 걷는 동안 반복, 조이스틱을 끝까지 밀면 빠른 소리
+            WalkSound.update(moving, !stunned && dir.getDistance() > WalkSound.RUN_THRESHOLD)
+
+            // 복도를 오가는 푸앙이에게 닿았나: 게임 오버는 아니고, 쿵 소리와 함께 잠깐 멈추고 뒤로 밀려난다
+            if (!stunned && elapsedMs >= invulnUntil) {
+                val hit = PUANGS.firstOrNull {
+                    val rx = (px - puangX(it, elapsedMs)) / HIT_RX
+                    val ry = (py - it.y) / HIT_RY
+                    rx * rx + ry * ry < 1f
+                }
+                if (hit != null) {
+                    Chapter2Sounds.push() // 쿵
+                    val away = if (px >= puangX(hit, elapsedMs)) 1f else -1f
+                    px = (px + away * KNOCKBACK).coerceIn(30f, MAX_X)
+                    stunUntil = elapsedMs + STUN_MS
+                    invulnUntil = stunUntil + INVULN_MS
+                    bumped = true
+                }
             }
-            histT.add(elapsedMs)
-            histA.add(aim)
-            while (histT.size > 2 && histT[1] < elapsedMs - 4000) { histT.removeAt(0); histA.removeAt(0) }
-
-            // 처음에는 폰이 가리킨 쪽으로 따라가지만, 7초쯤부터는 오른쪽으로만 기울인다: 폰을 왼쪽으로 돌려도 왼쪽으로는 안 따라온다
-            val sec = elapsedMs / 1000f
-            val r = ((sec - (RIGHT_ONLY_AT_S - RIGHT_ONLY_RAMP_S / 2f)) / RIGHT_ONLY_RAMP_S).coerceIn(0f, 1f)
-            val rightOnly = r * r * (3f - 2f * r)
-            val tracked = aimAt(elapsedMs - (DELAY_S * 1000f).toLong())
-            val target = tracked + (maxOf(tracked, RIGHT_REST) - tracked) * rightOnly
-            follow += (target - follow) * (1f - exp(-FOLLOW_SMOOTH * dt))
-
-            if (shotAt >= 0 && elapsedMs >= shotAt + (if (shotClear) PHOTO_HOLD_MS else SHOT_HOLD_MS)) {
-                finish(shotClear, if (shotClear) shotAt else TIME_LIMIT_MS, false)
+            // 문 안으로 들어가는 중: 잠깐 어두워진 뒤 성공 (눈치 점수는 OPEN을 누른 시각 기준)
+            if (entering && elapsedMs >= openAt + ENTER_MS) {
+                WalkSound.stop()
+                onFinished(true, openAt, false)
                 break
             }
-            if (shotAt < 0 && elapsedMs >= TIME_LIMIT_MS) {
-                finish(false, TIME_LIMIT_MS, true)
+            if (!entering && elapsedMs >= LIMIT_MS) {
+                WalkSound.stop()
+                onFinished(false, LIMIT_MS, true)
                 break
             }
         }
     }
 
-    val plate = ImageBitmap.imageResource(R.drawable.ch5_bg)
-    val puang = ImageBitmap.imageResource(R.drawable.ch5_puang)
-    val hand = ImageBitmap.imageResource(R.drawable.ch5_hand)
-
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        Canvas(Modifier.fillMaxSize()) {
-            scale(size.width / E_W, size.height / E_H, pivot = Offset.Zero) {
-                drawClassroom(plate, puang, follow)
-                // 폰을 돌리면 손이 옆으로 밀리고 기울어진다. 촬영 화면에는 지금 장면이 비친다.
-                translate(aim * HAND_SHIFT, 0f) {
-                    rotate(aim * HAND_TURN_DEG, pivot = HAND_PIVOT) {
-                        drawImage(hand, Offset(HAND_X, HAND_Y))
-                        clipRect(VF_L, VF_T, VF_R, VF_B) {
-                            translate((VF_L + VF_R) / 2f, (VF_T + VF_B) / 2f) {
-                                scale(VF_ZOOM, VF_ZOOM, pivot = Offset.Zero) {
-                                    translate(-(VF_CENTER_X + aim * VF_PAN), -VF_CENTER_Y) {
-                                        drawClassroom(plate, puang, follow)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        val u = maxWidth / F_W
+        val v = maxHeight / F_H
+
+        // 복도 배경 두 장을 이어 붙여 카메라가 따라간다
+        Box(Modifier.fillMaxSize().clipToBounds()) {
+            val shift: Modifier = Modifier.offset { IntOffset((-camX * u.toPx()).roundToInt(), 0) }
+            Image(
+                painter = painterResource(R.drawable.ch5n_hall_1),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = shift.size(F_W * u, F_H * v),
+            )
+            Image(
+                painter = painterResource(R.drawable.ch5n_hall_2),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = shift.offset(F_W * u, 0.dp).size(F_W * u, F_H * v),
+            )
+
+            // 서 있는 푸앙이와 플레이어를 발 y가 작은(멀리 있는) 순서로 그려 앞뒤가 맞게 한다
+            val order = remember { PUANGS.sortedBy { it.y } }
+            val playerBehindCount by remember { derivedStateOf { order.count { it.y < py } } }
+            order.forEachIndexed { i, p ->
+                if (i == playerBehindCount) PlayerImage(sprite, { px }, { py }, { camX }, { facingRight }, { walkFrame }, { walkPhase }, { bumped }, u, v)
+                StandingPuang(p, { elapsedMs }, { camX }, u, v)
+            }
+            if (playerBehindCount >= order.size) {
+                PlayerImage(sprite, { px }, { py }, { camX }, { facingRight }, { walkFrame }, { walkPhase }, { bumped }, u, v)
             }
         }
 
-        // 촬영 순간 번쩍
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = if (shotAt >= 0) (1f - (elapsedMs - shotAt) / FLASH_MS.toFloat()).coerceIn(0f, 1f) else 0f
-                }
-                .background(Color.White),
-        )
+        // 제한시간: 화면이 점점 하얘진다
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (openAt < 0) whiteAlpha(elapsedMs, LIMIT_MS) else 0f }.background(Color.White))
+        // 문으로 들어갈 때 화면이 서서히 어두워진다
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (openAt < 0) 0f else ((elapsedMs - openAt).toFloat() / ENTER_MS).coerceIn(0f, 1f) }.background(Color.Black))
 
-        // 시간이 다 되어 가면 화면이 하얘진다 (촬영하기 전까지만)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = if (shotAt < 0) whiteAlpha(elapsedMs) else 0f }
-                .background(Color.White),
-        )
-
-        if (!shooting) {
-            Joystick(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 20.dp),
-                onDirection = { dir = it.x }, // 폰을 왼쪽/오른쪽으로 돌린다 (위/아래는 쓰지 않는다)
-            )
-            ShutterButton(
+        // 726호 문 앞에 서면 왼쪽 아래에 OPEN 버튼이 나온다
+        if (nearDoor && openAt < 0) {
+            SelectButton(
+                u = u,
+                label = "OPEN",
+                clickSound = false,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 20.dp),
-                u = maxWidth / 824f,
                 onClick = {
-                    // 폰이 향한 쪽(왼쪽/오른쪽) 필기가 푸앙이 머리에 가려지지 않고 잘 보이면 성공
-                    shotClear = abs(aim) >= AIM_MIN &&
-                        visibleOf(if (aim < 0f) VISIBLE_LEFT else VISIBLE_RIGHT, follow) >= CLEAR_VISIBLE
-                    shotAt = elapsedMs
+                    SfxPlayer.play(R.raw.door_open)
+                    dir = androidx.compose.ui.geometry.Offset.Zero
+                    openAt = elapsedMs
                 },
             )
         }
 
-        // 찍은 직후: 성공이면 "찍힌 사진"(교수님만 나왔다!)이 톡 떠오르고, 실패면 한마디
-        if (showVerdict) {
-            if (shotClear) {
-                PhotoCard(
-                    since = { elapsedMs - (shotAt + FLASH_MS) },
-                    maxW = maxWidth,
-                    maxH = maxHeight,
-                )
-            } else {
-                Text(
-                    text = "...a Puang?",
-                    style = TextStyle(
-                        brush = Brush.linearGradient(GameGradient),
-                        fontFamily = GameFont,
-                        fontSize = (maxWidth.value * 0.045f).sp,
-                        letterSpacing = (maxWidth.value * 0.004f).sp,
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = maxHeight * 0.06f)
-                        .background(GameCream.copy(alpha = 0.92f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 18.dp, vertical = 6.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * 방금 찍은 사진: 화면을 어둡게 가라앉히고, 폴라로이드처럼 하얀 테두리 사진이 살짝 기운 채 톡 떠오른다.
- * 노린 건 스크린의 필기인데 찍힌 건 교수님뿐이다. ([since]는 사진이 나타난 뒤 지난 ms)
- */
-@Composable
-private fun PhotoCard(since: () -> Long, maxW: Dp, maxH: Dp) {
-    val photoH = maxH * 0.72f
-    val photoW = photoH * (579f / 636f)
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = (since() / 250f).coerceIn(0f, 1f) * 0.6f }.background(Color.Black))
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val p = (since() / 420f).coerceIn(0f, 1f)
-                val e = 1f - (1f - p) * (1f - p) * (1f - p)
-                val s = 1.35f - 0.35f * e                          // 크게 튀어나왔다가 자리를 잡는다
-                scaleX = s
-                scaleY = s
-                rotationZ = -5f + 2f * e
-                alpha = (p * 3f).coerceIn(0f, 1f)
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .size(photoW + 24.dp, photoH + 62.dp)
-                .background(Color.White, RoundedCornerShape(6.dp))
-                .padding(start = 12.dp, end = 12.dp, top = 12.dp),
-        ) {
-            androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(R.drawable.professor),
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.size(photoW, photoH),
-            )
-            Text(
-                text = "...only the professor came out.",
-                style = TextStyle(
-                    brush = Brush.linearGradient(GameGradient),
-                    fontFamily = GameFont,
-                    fontSize = (maxW.value * 0.022f).sp,
-                ),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
-            )
-        }
-    }
-}
-
-/** 교실 한 장면: 배경 위에 앞자리 푸앙이를 그린다. 푸앙이는 [follow](-1 ~ 1)만큼 머리를 기울인다. */
-private fun DrawScope.drawClassroom(plate: ImageBitmap, puang: ImageBitmap, follow: Float) {
-    drawImage(plate, Offset.Zero)
-    translate(PUANG_SHIFT * follow, 0f) {
-        rotate(PUANG_TILT_DEG * follow, pivot = PUANG_PIVOT) {
-            drawImage(puang, Offset(PUANG_X, PUANG_Y))
-        }
-    }
-}
-
-/** 촬영 버튼: 챕터 1의 SELECT 버튼과 같은 카드 모양. 눌러서 사진을 찍는다. */
-@Composable
-private fun ShutterButton(modifier: Modifier, u: Dp, onClick: () -> Unit) {
-    Box(
-        modifier
-            .size(150 * u, 52 * u)
-            .clip(RoundedCornerShape(14 * u))
-            .creamCard(RoundedCornerShape(14 * u))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "SHOOT",
-            softWrap = false,
-            style = TextStyle(
-                brush = Brush.linearGradient(GameGradient),
-                fontFamily = GameFont,
-                fontSize = (24 * u.value).sp,
-                letterSpacing = (3.4f * u.value).sp,
-            ),
+        Joystick(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 20.dp),
+            onDirection = { dir = it },
         )
     }
+}
+
+private fun depthScale(y: Float) =
+    SCALE_FAR + (SCALE_NEAR - SCALE_FAR) * ((y - FLOOR_TOP) / (FLOOR_BOTTOM - FLOOR_TOP)).coerceIn(0f, 1f)
+
+@Composable
+private fun StandingPuang(p: PuangSpot, elapsed: () -> Long, camX: () -> Float, u: Dp, v: Dp) {
+    Image(
+        painter = painterResource(p.res),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .offset { IntOffset(((puangX(p, elapsed()) - camX() - PUANG_W / 2f) * u.toPx()).roundToInt(), ((p.y - PUANG_H) * v.toPx()).roundToInt()) }
+            .size(PUANG_W * u, PUANG_H * v)
+            .graphicsLayer {
+                val s = depthScale(p.y)
+                scaleX = (if (puangFacingRight(p, elapsed())) 1f else -1f) * s // 가는 쪽을 본다
+                scaleY = s
+                translationY = -abs(sin(elapsed() / 1000f * 9f + p.phase)) * 3f * v.toPx() // 걸을 때 통통
+                transformOrigin = TransformOrigin(0.5f, 1f) // 발 끝을 기준으로
+            },
+    )
+}
+
+@Composable
+private fun PlayerImage(
+    sprite: PlayerSprite,
+    x: () -> Float,
+    y: () -> Float,
+    camX: () -> Float,
+    facingRight: () -> Boolean,
+    frame: () -> Int,
+    phase: () -> Float,
+    bumped: () -> Boolean,
+    u: Dp,
+    v: Dp,
+) {
+    Image(
+        painter = painterResource(sprite.walkFrames[frame()]),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .offset { IntOffset(((x() - camX() - PLAYER_W / 2f) * u.toPx()).roundToInt(), ((y() - PLAYER_H) * v.toPx()).roundToInt()) }
+            .size(PLAYER_W * u, PLAYER_H * v)
+            .graphicsLayer {
+                val s = depthScale(y())
+                scaleX = (if (facingRight()) 1f else -1f) * s
+                scaleY = s
+                translationY = -abs(sin(phase())) * 5f * v.toPx()
+                rotationZ = if (bumped()) -8f else 0f // 부딪히면 살짝 뒤로 젖혀진다
+                transformOrigin = TransformOrigin(0.5f, 1f)
+            },
+    )
 }

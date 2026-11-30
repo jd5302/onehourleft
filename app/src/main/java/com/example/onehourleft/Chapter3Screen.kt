@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -145,6 +146,12 @@ private fun BusBellScene(onFinished: (success: Boolean, reactionMs: Long) -> Uni
     val finish by rememberUpdatedState(onFinished)
     val pressed by remember { derivedStateOf { pressedAt >= 0 } }
 
+    // 소리: 시작하면 버스 안내방송(ch3_announce, 챕터 길이 10초에 맞춰 잘라 둠)이 나오고, 벨을 누르는 순간 ch3_bell이 난다.
+    // 벨 소리는 누르는 순간 바로 나도록 미리 불러 둔다. 배경음악은 챕터 3에서도 그대로 유지된다.
+    val bellSound = remember { SfxPlayer.prepare(R.raw.ch3_bell) }
+    LaunchedEffect(Unit) { SfxPlayer.play(R.raw.ch3_announce) }
+    DisposableEffect(Unit) { onDispose { bellSound.releaseIfUnused() } } // 안 눌렀으면 정리, 눌렀으면 끝까지 울리도록 둔다
+
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         while (true) {
@@ -261,7 +268,10 @@ private fun BusBellScene(onFinished: (success: Boolean, reactionMs: Long) -> Uni
                 .offset(HIT_X * FX * u, HIT_Y * FY * v)
                 .size(HIT_W * FX * u, HIT_H * FY * v)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                    if (pressedAt < 0) pressedAt = elapsedMs
+                    if (pressedAt < 0) {
+                        pressedAt = elapsedMs
+                        bellSound.start() // 하차벨을 누른 순간 딩동 소리
+                    }
                 },
         )
 

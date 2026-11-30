@@ -159,7 +159,7 @@ private fun BoxScope.FrameButton(
                 .size(width * u, height * v)
                 .clip(RoundedCornerShape(14 * u))
                 .background(Color.White)
-                .clickable(onClick = onClick),
+                .clickable(onClick = { ButtonSound.play(); onClick() }),
             contentAlignment = Alignment.Center,
         ) {
             Text(

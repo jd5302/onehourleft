@@ -50,7 +50,7 @@ fun NameScreen(
     onNext: (String) -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
-    // 0 = 없음, 1 = 영어만 가능, 2 = 12글자 초과
+    // 0 = 없음, 1 = 영어/한글이 아닌 글자, 2 = 12글자 초과
     var error by rememberSaveable { mutableStateOf(0) }
 
     // 경고는 잠깐 떴다가 사라진다 (같은 오류가 반복돼도 다시 뜨도록 횟수를 함께 키로 쓴다)
@@ -65,7 +65,7 @@ fun NameScreen(
         val n = name.trim()
         val e = when {
             n.isEmpty() -> 0
-            !n.all { it in 'a'..'z' || it in 'A'..'Z' } -> 1
+            !n.all { it in 'a'..'z' || it in 'A'..'Z' || it in '가'..'힣' } -> 1 // 영어와 한글(완성된 글자)만
             n.length > 12 -> 2
             else -> -1
         }
@@ -141,8 +141,8 @@ fun NameScreen(
             val red = Brush.horizontalGradient(listOf(Color(0xFFFF0004), Color(0xFFB4B4B4)))
             if (error == 1) {
                 LoadButton(
-                    x(250f), y(299f), x(326f), y(38f),
-                    text = "ONLY ENGLISH!", fontSize = fs(24f), spacing = fs(3.4f),
+                    x(132f), y(299f), x(560f), y(38f),
+                    text = "ENGLISH OR KOREAN ONLY!", fontSize = fs(24f), spacing = fs(3.4f),
                     onClick = null, brush = red,
                 )
             } else {

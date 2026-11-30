@@ -6,8 +6,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -58,6 +60,10 @@ fun LoadGameScreen(
     startWithWarning: Boolean = false,
 ) {
     var showWarning by rememberSaveable { mutableStateOf(startWithWarning) }
+    // 확인창(YES/NO): 0 = 없음, 아니면 확인을 묻는 슬롯 번호
+    var confirmSlot by rememberSaveable { mutableStateOf(0) }
+    // true = 불러오기 화면에서 "삭제"를 누른 경우, false = 새 게임에서 기존 파일을 덮어쓰려는 경우
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val slots = viewModel?.allSlots?.collectAsState()?.value ?: emptyList()
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.White).clipToBounds()) {
@@ -91,7 +97,7 @@ fun LoadGameScreen(
         // 제목
         LoadButton(
             x(206.5f), y(34f), x(411f), y(75f),
-            text = "LOAD GAME", fontSize = fs(55f), spacing = fs(7.7f),
+            text = if (isLoadMode) "LOAD GAME" else "NEW GAME", fontSize = fs(55f), spacing = fs(7.7f),
             onClick = null,
         )
         // 슬롯 3개 (slotId 1, 2, 3)
@@ -114,11 +120,28 @@ fun LoadGameScreen(
                         } else {
                             showWarning = true
                         }
+                    } else if (savedSlot != null) {
+                        // 새 게임: 이미 진행 중인 파일이면 지우고 새로 시작할지 먼저 묻는다
+                        confirmDelete = false
+                        confirmSlot = slotId
                     } else {
+                        // 비어 있는 파일이면 바로 이름 정하기로
                         onSelectSlot(slotId)
                     }
                 },
             )
+            // 불러오기 화면: 저장된 파일 옆에 삭제 버튼
+            if (isLoadMode && savedSlot != null) {
+                LoadButton(
+                    x(540f), y(top), x(108f), y(58f),
+                    text = "DELETE", fontSize = fs(20f), spacing = fs(2.8f),
+                    onClick = {
+                        confirmDelete = true
+                        confirmSlot = slotId
+                    },
+                    brush = WarningGradient,
+                )
+            }
         }
         // BACK
         LoadButton(
@@ -126,6 +149,71 @@ fun LoadGameScreen(
             text = "BACK", fontSize = fs(28f), spacing = fs(3.92f),
             onClick = onBack,
         )
+
+        // 확인창: "이 파일을 삭제하고 새로 시작할까요?" (불러오기에서는 "삭제할까요?") YES / NO
+        val confirmTarget = slots.find { it.slotId == confirmSlot }
+        if (confirmSlot != 0 && confirmTarget != null) {
+            // 뒤쪽 버튼이 눌리지 않도록 터치를 막는다
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {}
+            )
+            Box(
+                Modifier
+                    .offset(x(189.5f), y(117f))
+                    .size(x(445f), y(255f))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFFE4EEFB))
+            )
+            Column(
+                Modifier.offset(x(189.5f), y(136f)).size(x(445f), y(150f)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = if (confirmDelete) "Delete this file?" else "Delete this file\nand start over?",
+                    textAlign = TextAlign.Center,
+                    style = TextStyle(
+                        brush = WarningGradient,
+                        fontSize = fs(32f),
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = GameFont,
+                        letterSpacing = fs(3.5f),
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+                Text(
+                    text = "${confirmTarget.playerName} (CH${confirmTarget.currentChapter})",
+                    modifier = Modifier.padding(top = y(14f)),
+                    maxLines = 1,
+                    style = TextStyle(
+                        brush = LoadGradient,
+                        fontSize = fs(24f),
+                        fontFamily = GameFont,
+                        letterSpacing = fs(3f),
+                    ),
+                )
+            }
+            LoadButton(
+                x(228f), y(296f), x(164f), y(52f),
+                text = "YES", fontSize = fs(35f), spacing = fs(4.9f),
+                onClick = {
+                    val id = confirmSlot
+                    confirmSlot = 0
+                    viewModel?.deleteSlot(id)            // 파일 삭제
+                    if (!confirmDelete) onSelectSlot(id) // 새 게임이면 이어서 이름 정하기로
+                },
+                brush = WarningGradient,
+            )
+            LoadButton(
+                x(432f), y(296f), x(164f), y(52f),
+                text = "NO", fontSize = fs(35f), spacing = fs(4.9f),
+                onClick = { confirmSlot = 0 },
+            )
+        }
 
         if (showWarning) {
             // 경고창: 뒤쪽 버튼이 눌리지 않도록 터치를 막는다

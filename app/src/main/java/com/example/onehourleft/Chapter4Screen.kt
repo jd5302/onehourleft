@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.times
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -208,9 +210,16 @@ private fun ElevatorScene(
     val insideLeft by remember { derivedStateOf { py < FLOOR_TOP - 3f && px < MID_X } } // 홀수층 안
     val playing by remember { derivedStateOf { elapsedMs < PLAY_MS } }
 
+    // 장면이 끝나면 (또는 화면을 떠나면) 반복하던 소리를 모두 정리한다
+    DisposableEffect(Unit) { onDispose { WalkSound.stop(); SfxPlayer.stopAll() } }
+
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         var insideSince = -1L
+        SfxPlayer.play(R.raw.ch4_hall_ambience, loop = true, volume = 0.6f) // 복도 소리: 장면 내내 반복
+        var murmur: SfxPlayer.Prepared? = null                              // 홀수층(왼쪽) 안에 있는 동안만 웅성웅성
+        val lastExitCycle = IntArray(STREAM_COUNT) { -1 }                   // 내리는 푸앙이마다 발소리를 낸 마지막 차례
+        var doorSoundPlayed = false
         while (true) {
             val now = withFrameNanos { it }
             val dt = (now - last) / 1_000_000_000f
@@ -239,6 +248,7 @@ private fun ElevatorScene(
                 py = y
 
                 if (moving) walkPhase += dt * WALK_HZ * 2f * PI.toFloat() else walkPhase = 0f
+                WalkSound.update(moving, hypot(dir.x, dir.y) > WalkSound.RUN_THRESHOLD) // 발소리 (끝까지 밀면 빠른 소리)
                 if (dir.x > 0.15f) facingRight = true else if (dir.x < -0.15f) facingRight = false
                 if (moving) {
                     facingBack = dir.y < -0.15f && abs(dir.y) > abs(dir.x) * 0.8f
@@ -249,6 +259,32 @@ private fun ElevatorScene(
                 if (py < FLOOR_TOP - 3f && px >= MID_X) { if (insideSince < 0) insideSince = elapsedMs } else insideSince = -1L
             } else {
                 walkPhase = 0f
+                WalkSound.stop()
+            }
+
+            // 왼쪽 엘리베이터 안에 있는 동안 웅성거림 반복, 나오면 멈춘다 (문이 닫히면 안에 있어도 멈춘다)
+            val wantMurmur = elapsedMs < PLAY_MS + CLOSE_MS && py < FLOOR_TOP - 3f && px < MID_X
+            if (wantMurmur && murmur == null) murmur = SfxPlayer.play(R.raw.ch4_murmur, loop = true)
+            else if (!wantMurmur && murmur != null) { murmur.stop(); murmur = null }
+
+            // 오른쪽 엘리베이터에서 푸앙이가 한 명 내리기 시작할 때마다 뒤뚱뒤뚱 발소리
+            val sec = elapsedMs / 1000f
+            for (i in 0 until STREAM_COUNT) {
+                val t = sec - i * STREAM_GAP_S
+                if (t < 0f) continue
+                val cycle = (t / STREAM_PERIOD_S).toInt()
+                val startS = cycle * STREAM_PERIOD_S + i * STREAM_GAP_S
+                if (startS > STREAM_STOP_S) continue
+                if (cycle > lastExitCycle[i]) {
+                    lastExitCycle[i] = cycle
+                    SfxPlayer.play(R.raw.puang_goofy_walk, volume = 0.5f)
+                }
+            }
+
+            // 문이 닫히기 시작하는 순간 문 닫히는 소리
+            if (!doorSoundPlayed && elapsedMs >= PLAY_MS) {
+                doorSoundPlayed = true
+                SfxPlayer.play(R.raw.ch4_elevator_close)
             }
 
             // 홀수층(왼쪽)에 타면 푸앙이들이 놀라고, 내리면 다시 진정된다

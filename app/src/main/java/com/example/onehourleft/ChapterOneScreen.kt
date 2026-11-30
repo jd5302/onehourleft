@@ -66,7 +66,7 @@ private const val PHONE_SPOT_Y = 0.80f
  * 2) "음..지금 몇 시지?" (대사창, 탭하면 넘어감)
  * 3) 시선이 오른쪽(약 30°)으로 돌아가며 협탁의 폰을 찾고, 손이 폰을 들어 올려 6:00을 보여 준다
  * 4) "아직 학교가려면 멀었네.. 좀 더 잘 수 있겠다.." → 폰을 내리고 다시 눈을 감는다
- * 5) 시간이 흐른 뒤 다시 눈을 뜬다 (배경: bg_room, 옆으로 돌아보는 화면 회전 없음). 폰을 들어 7:00을 보고 화들짝 놀란다
+ * 5) 시간이 흐른 뒤 다시 눈을 뜬다 (배경: bg_room, 옆으로 돌아보는 화면 회전 없음). 폰을 들어 8:00을 보고 화들짝 놀란다
  *    "학교 가는 데 한 시간 걸리는데.. 큰일났다!" → 게임 시작
  * [onSceneEnd]는 마지막 대사가 끝난 뒤(= 게임 시작 시점) 호출된다.
  */
@@ -79,7 +79,7 @@ fun ChapterOneScreen(
     val look = remember { Animatable(0f) }      // 시선 이동: 0 = 정면, 1 = 오른쪽으로 돌아봄
     val phone = remember { Animatable(0f) }     // 폰: 0 = 협탁 위, 1 = 눈앞
     val startle = remember { Animatable(1f) }   // 깜짝 놀람: 0 = 막 놀란 순간, 1 = 진정됨(평소)
-    var wokeAgain by remember { mutableStateOf(false) } // 다시 일어난 뒤: 배경 bg_room, 폰 7:00
+    var wokeAgain by remember { mutableStateOf(false) } // 다시 일어난 뒤: 배경 bg_room, 폰 8:00
     val finished = rememberUpdatedState(onSceneEnd)
 
     // 대사창 상태
@@ -105,8 +105,9 @@ fun ChapterOneScreen(
             line = null
         }
 
-        // 1) 깨어나기
-        delay(700)
+        // 1) 깨어나기: 처음 검정 화면(1.5초) 동안 알람이 울린다
+        AlarmSound.start()
+        delay(1500)
         open.animateTo(0.55f, tween(1000, easing = FastOutSlowInEasing))
         delay(250)
         open.animateTo(0f, tween(450, easing = FastOutSlowInEasing))
@@ -117,9 +118,10 @@ fun ChapterOneScreen(
         delay(120)
         open.animateTo(1f, tween(1200, easing = FastOutSlowInEasing))
 
-        // 2) 첫 대사
+        // 2) 첫 대사: 알람은 이 대사창이 떠 있는 동안 계속 울리다가, 대사창이 닫히면 꺼진다
         delay(400)
         say("Hmm.. what time is it?")
+        AlarmSound.stop()
 
         // 3) 오른쪽으로 시선을 돌려 폰을 찾고, 손이 폰을 들어 올린다
         delay(300)
@@ -133,7 +135,9 @@ fun ChapterOneScreen(
         phone.animateTo(0f, tween(700, easing = FastOutSlowInEasing))
         delay(300)
         open.animateTo(0f, tween(1800, easing = FastOutSlowInEasing))
-        delay(1200)
+        delay(500)         // 다시 검정 화면: 0.5초 동안은 조용히 있다가
+        AlarmSound.start() // 알람이 울리기 시작한다
+        delay(1000)
 
         // 5) 시간이 흐른 뒤 다시 일어난다: 배경이 bg_room으로 바뀌고 눈을 뜬다
         wokeAgain = true
@@ -143,15 +147,17 @@ fun ChapterOneScreen(
         open.animateTo(1f, tween(800, easing = FastOutSlowInEasing))
         delay(400)
 
-        // 폰을 집어 들어 알람 화면(7:00)을 본다 (이번엔 시선을 옆으로 돌리지 않고 정면 그대로)
+        // 폰을 집어 들어 알람 화면(8:00)을 본다 (이번엔 시선을 옆으로 돌리지 않고 정면 그대로)
         phone.animateTo(1f, tween(800, easing = FastOutSlowInEasing))
         delay(700)
 
         // 6) 깜짝! 화면이 번쩍이며 크게 튀고 흔들린 뒤 대사
         startle.snapTo(0f)
+        ShockSound.play() // 화면이 번쩍이며 흔들리는 순간의 놀라는 소리
         launch { startle.animateTo(1f, tween(900, easing = LinearEasing)) }
         delay(300)
-        say("Huh..?! It's 7 o'clock?! I'm late!!")
+        say("Huh..?! It's 8 o'clock?! I'm late!!")
+        AlarmSound.stop() // 이 대사창이 꺼지면 알람도 끈다 (대사창이 떠 있는 동안은 계속 울린다)
         delay(200)
         say("It takes an hour to get to school.. I'm in big trouble!")
         delay(300)
@@ -169,9 +175,9 @@ fun ChapterOneScreen(
         val shake = sin(st * 70f) * decay
 
         // 방 풍경: 눈 뜬 정도에 따라 흐리고, 시선을 돌리면 오른쪽으로 확대/기울어진다
-        // (처음엔 bg_chapter1, 다시 일어난 뒤에는 bg_room)
+        // (처음엔 dawn, 다시 일어난 뒤에는 bg_room)
         Image(
-            painter = painterResource(if (wokeAgain) R.drawable.bg_room else R.drawable.bg_chapter1),
+            painter = painterResource(if (wokeAgain) R.drawable.bg_room else R.drawable.dawn),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
@@ -219,7 +225,7 @@ fun ChapterOneScreen(
         val pv = phone.value
         if (pv > 0f) {
             Image(
-                painter = painterResource(if (wokeAgain) R.drawable.phone_hand2_clean else R.drawable.phone_hand),
+                painter = painterResource(if (wokeAgain) R.drawable.phone_8_oclock else R.drawable.phone_hand),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
