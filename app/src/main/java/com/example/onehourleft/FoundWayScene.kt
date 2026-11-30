@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
@@ -102,6 +103,19 @@ private const val PLAYER_SPEED = 170f // px/초
 private const val PLAYER_HIT_INSET = 28f // 캐릭터 판정 박스는 그림보다 작게 (몸통 쪽)
 private const val NEAR_PAD = 14f // 이 거리 안이면 "가까이 갔다": 물건이 커지고 선택 버튼이 나온다
 
+// 걸어 다닐 수 있는 바닥: 캐릭터 발(그림 아래 가운데)의 y가 이 값보다 아래여야 한다. 침대/책상/옷장/서랍장 위로는 못 올라간다.
+// (배경 bg_room_2 그림에서 가구가 바닥과 만나는 선을 재서 구간별로 정했다)
+private fun floorMinY(footX: Float): Float = when {
+    footX < 75f -> 345f    // 왼쪽 서랍장 앞
+    footX < 200f -> 300f   // 문 앞 매트
+    footX < 300f -> 290f   // 옷장 앞
+    footX < 482f -> 280f   // 책상과 의자 앞
+    footX < 765f -> 352f   // 침대 앞
+    else -> 372f           // 침대 옆 협탁 앞
+}
+
+private fun canStand(x: Float, y: Float): Boolean = y + PLAYER_H >= floorMinY(x + PLAYER_W / 2f)
+
 // 걷는 애니메이션
 private const val WALK_HZ = 2.2f // 초당 걷기 주기(프레임 전체를 한 바퀴 도는 횟수). 클수록 빨리 걷는다
 private const val WALK_BOB = 2.5f // 걸을 때 통통 튀는 높이 (Figma px). 0이면 프레임만 바뀐다
@@ -163,12 +177,18 @@ fun FoundWayScene(
             last = now
             elapsedMs += (dt * 1000f).toLong()
 
-            pos = Offset(
-                (pos.x + dir.x * PLAYER_SPEED * dt).coerceIn(0f, FRAME_W - PLAYER_W),
-                (pos.y + dir.y * PLAYER_SPEED * dt).coerceIn(0f, FRAME_H - PLAYER_H),
-            )
+            // 가구 위로는 올라갈 수 없다: 못 가는 쪽이면 가로/세로 한쪽만이라도 움직인다 (벽/가구를 따라 미끄러진다)
+            val nx = (pos.x + dir.x * PLAYER_SPEED * dt).coerceIn(0f, FRAME_W - PLAYER_W)
+            val ny = (pos.y + dir.y * PLAYER_SPEED * dt).coerceIn(0f, FRAME_H - PLAYER_H)
+            pos = when {
+                canStand(nx, ny) -> Offset(nx, ny)
+                canStand(nx, pos.y) -> Offset(nx, pos.y)
+                canStand(pos.x, ny) -> Offset(pos.x, ny)
+                else -> pos
+            }
             // 걷는 모습: 움직이는 동안만 걸음 위상이 올라가고, 좌우로 바라보는 방향을 기억한다
             val moving = dir.getDistance() > 0.1f
+            WalkSound.update(moving, dir.getDistance() > WalkSound.RUN_THRESHOLD) // 걷는 소리 (끝까지 밀면 빠른 소리)
             if (moving) walkPhase += dt * WALK_HZ * 2f * PI.toFloat() else walkPhase = 0f // 멈추면 첫 프레임(서 있는 자세)
             if (dir.x > 0.15f) facingRight = true else if (dir.x < -0.15f) facingRight = false
             // 위쪽으로 주로 움직이면 뒷모습, 그 외(좌우/아래)는 옆모습
@@ -189,7 +209,9 @@ fun FoundWayScene(
                 break
             }
         }
+        WalkSound.stop()
     }
+    DisposableEffect(Unit) { onDispose { WalkSound.stop() } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         // Figma 프레임 → 화면 환산 (크기는 가로 기준, 위치는 가로/세로 각각)
@@ -293,15 +315,6 @@ fun FoundWayScene(
             SceneItemImage(sel, u, v, maxWidth, maxHeight, picked = true, gather = gather, after = after,
                 dimOthers = 0f, clickable = false, onClick = {})
 
-            // 연출 후반 효과: 물건마다 정해진 색으로 번쩍인다
-            val flashAlpha = when (sel.effect) {
-                PickEffect.SHAKE -> abs(sin(after * 5f * PI.toFloat())) * 0.45f
-                PickEffect.BOUNCE -> sin(after * PI.toFloat()) * 0.4f
-                PickEffect.BOB -> abs(sin(after * 3f * PI.toFloat())) * 0.4f
-            }
-            if (after > 0f) {
-                Box(Modifier.fillMaxSize().background(sel.flash.copy(alpha = flashAlpha * (1f - fadeOut(after)))))
-            }
             // 마지막에 검게 페이드아웃 → 결과 화면(검은 배경)으로 자연스럽게 이어진다
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fadeOut(after))))
         }
@@ -314,7 +327,13 @@ fun FoundWayScene(
  * 나타날 때 톡 튀어나오고 그 뒤로 숨 쉬듯 살짝 커졌다 작아져서 눈에 띈다.
  */
 @Composable
-private fun SelectButton(u: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SelectButton(
+    u: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "SELECT",
+    clickSound: Boolean = true,
+) {
     val gradient = GameGradient
     val pop = remember { Animatable(0.5f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 500f)) }
@@ -338,12 +357,12 @@ private fun SelectButton(u: Dp, onClick: () -> Unit, modifier: Modifier = Modifi
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick,
+                onClick = { if (clickSound) ButtonSound.play(); onClick() },
             ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "SELECT",
+            text = label,
             softWrap = false,
             style = TextStyle(
                 brush = Brush.linearGradient(gradient),
@@ -396,17 +415,8 @@ private fun SceneItemImage(
                     var ty = dy.toPx() * gather
                     var rot = item.rotation * (1f - gather) // 가운데로 오며 똑바로 선다
                     var sc = 1f + (targetScale - 1f) * gather
-                    when (item.effect) {
-                        // 부르르 떤다
-                        PickEffect.SHAKE -> rot += 12f * sin(after * 40f) * (1f - after * 0.3f)
-                        // 통통 튄다
-                        PickEffect.BOUNCE -> {
-                            ty -= abs(sin(after * 3f * PI.toFloat())) * 40.dp.toPx()
-                            sc *= 1f + 0.1f * sin(after * 6f * PI.toFloat())
-                        }
-                        // 아래로 내려갔다 올라오기를 반복한다
-                        PickEffect.BOB -> ty += sin(after * 4f * PI.toFloat()) * 50.dp.toPx()
-                    }
+                    // 색 효과 없이, 가운데로 모여 커진 채로 살짝 더 커졌다 돌아온다
+                    sc *= 1f + 0.12f * sin(after * PI.toFloat())
                     translationX = dx.toPx() * gather
                     translationY = ty
                     scaleX = sc

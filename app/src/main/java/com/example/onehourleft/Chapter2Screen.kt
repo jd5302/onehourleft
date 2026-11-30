@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -314,14 +315,26 @@ private fun BusQueueScene(
         }
     }
 
+    DisposableEffect(Unit) { onDispose { WalkSound.stop() } } // 장면을 떠나면 발소리를 끈다
+
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         var frontSinceMs = -1L // 앞에서 PLAYER_MAX_RANK번째 안에 들어온 시각 (밀려나면 -1)
+        var busSoundPlayed = false      // 버스가 들어오는 소리를 냈는가
+        var departSoundPlayed = false   // 버스가 출발하는 소리를 냈는가
+        var boardSoundPlayed = false    // 푸앙이들이 버스에 타는(뒷문이면 내리는) 발소리를 냈는가
+        var lastPushIdx = -1            // 내 바로 뒤로 밀려난 푸앙이 번호 (푸앙이를 한 마리 지나칠 때마다 밀치는 소리)
         while (true) {
             val now = withFrameNanos { it }
             val dt = (now - last) / 1_000_000_000f
             last = now
             elapsedMs += (dt * 1000f).toLong()
+
+            // 버스가 왼쪽에서 들어오기 시작하는 순간 도착 소리 (소리를 버스가 서는 2.6초에 맞춰 잘라 두었다)
+            if (!busSoundPlayed && elapsedMs >= WAIT_MS) {
+                busSoundPlayed = true
+                SfxPlayer.play(R.raw.ch2_bus_arrive)
+            }
 
             if (elapsedMs < INTRO_MS) {
                 walkPhase = 0f // 버스가 들어오는 동안은 줄 끝에서 기다린다
@@ -332,6 +345,10 @@ private fun BusQueueScene(
                 if (dir.x > 0.15f) facingRight = true else if (dir.x < -0.15f) facingRight = false
                 val ahead = DRAGON_HEAD_X.count { it > playerX }
                 if (ahead < PLAYER_MAX_RANK) { if (frontSinceMs < 0) frontSinceMs = elapsedMs } else frontSinceMs = -1L
+                // 푸앙이를 한 마리 지나칠 때마다 쿵 소리: 줄 앞쪽으로 끼어들 때(왼쪽 → 오른쪽)도, 뒤로 빠질 때(오른쪽 → 왼쪽)도 난다
+                val pushedIdx = DRAGON_HEAD_X.indices.lastOrNull { DRAGON_HEAD_X[it] < playerX } ?: -1
+                if (pushedIdx != lastPushIdx) Chapter2Sounds.push() // body_fall_sound와 ch2_push 중 무작위
+                lastPushIdx = pushedIdx
             } else {
                 if (plan == null) plan = BoardingPlan(playerX) // 여기서부터 직접 움직일 수 없다
                 // 내가 문으로 걸어가는 동안만 걷는 모습
@@ -339,7 +356,21 @@ private fun BusQueueScene(
                 if (pp > 0f && pp < 0.6f) walkPhase += dt * WALK_HZ * 2f * PI.toFloat() else walkPhase = 0f
             }
 
+            // 걸을 때(조이스틱으로 움직일 때, 문으로 걸어갈 때) 발소리를 반복한다. 조이스틱을 끝까지 밀면 빠른 소리
+            WalkSound.update(walkPhase > 0f, abs(dir.x) > WalkSound.RUN_THRESHOLD && elapsedMs < PLAY_MS)
+
             val p = plan
+            // 문이 열리고 푸앙이들이 움직이기 시작하는 순간 뒤뚱뒤뚱 발소리 (3.5초 길이 한 번)
+            if (p != null && !boardSoundPlayed && elapsedMs >= PLAY_MS + DOOR_OPEN_MS) {
+                boardSoundPlayed = true
+                SfxPlayer.play(R.raw.bus_closed) // 버스 문이 열리는 소리
+                SfxPlayer.play(R.raw.puang_goofy_walk)
+            }
+            // 푸앙이로 가득 찬 버스가 오른쪽으로 출발하기 시작하는 순간 출발 소리
+            if (p != null && p.success && !departSoundPlayed && p.busOffset(elapsedMs) > 0f) {
+                departSoundPlayed = true
+                SfxPlayer.play(R.raw.ch2_bus_depart)
+            }
             if (p != null && elapsedMs >= p.endMs) {
                 val reaction = when {
                     !p.success -> TIME_LIMIT_MS

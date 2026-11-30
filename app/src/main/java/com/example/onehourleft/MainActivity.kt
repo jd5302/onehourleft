@@ -5,9 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
@@ -17,8 +19,41 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.onehourleft.viewmodel.GameViewModel
 
 class MainActivity : ComponentActivity() {
+    private lateinit var music: BackgroundMusic
+
+    // 배경음악: 앱이 화면에 보이는 동안 재생하고, 가려지면 멈췄다가 다시 이어서 재생한다
+    override fun onResume() {
+        super.onResume()
+        music.start()
+        AlarmSound.onAppResume()
+        SfxPlayer.onAppResume()
+    }
+
+    override fun onPause() {
+        music.pause()
+        AlarmSound.onAppPause()
+        SfxPlayer.onAppPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        music.release()
+        ButtonSound.release()
+        AlarmSound.release()
+        ShockSound.release()
+        SfxPlayer.release()
+        Chapter2Sounds.release()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        music = BackgroundMusic(this)
+        ButtonSound.init(this)
+        AlarmSound.init(this)
+        ShockSound.init(this)
+        SfxPlayer.init(this)
+        Chapter2Sounds.init(this)
 
         // 전체 화면(상태바/내비게이션바 숨김)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -49,6 +84,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            // 배경음악을 끄는 곳: 프롤로그(챕터 1 도입, 알람이 잘 들리도록), PS5/우산 영상이 나오는 동안(영상의 효과음이 묻히지 않도록),
+            // 챕터 3(버스 안내방송이 잘 들리도록), 챕터 4(복도 소리)·챕터 6·7(강의 소리)가 잘 들리도록. 그 밖의 화면에서는 계속 재생하고, 끈 곳에서 나오면 멈춘 자리에서 이어서 튼다.
+            var cutscenePlaying by remember { mutableStateOf(false) }
+            LaunchedEffect(screen, cutscenePlaying) {
+                music.setAllowed(screen != "chapter1" && screen != "chapter3" && screen != "chapter4" && screen != "chapter6" && screen != "chapter7" && !cutscenePlaying)
+            }
+
             when (screen) {
                 "title" -> TitleScreen(
                     onNewGame = { screen = "newGame" },
@@ -69,23 +111,21 @@ class MainActivity : ComponentActivity() {
                     onBack = { screen = "newGame" },
                     onNext = { name ->
                         playerName = name
-                        screen = "customize"
-                    },
-                )
-                "customize" -> CustomizePromptScreen(
-                    onBack = { screen = "name" },
-                    onYes = { screen = "gender" },
-                    onNo = {
-                        gameViewModel.startNewGame(selectedSlotId, playerName, isBoy)
-                        screen = "chapter1"
+                        screen = "gender" // "캐릭터를 꾸밀래?" 질문 없이 바로 캐릭터 만들기 화면으로
                     },
                 )
                 "gender" -> GenderScreen(
-                    onBack = { screen = "customize" },
+                    onBack = { screen = "name" },
                     onSelect = { boy ->
                         isBoy = boy
                         hairWhite = false
-                        screen = "confirm"
+                        // "Is this YOU?" 확인 없이 바로 시작: 슬롯을 저장하고 캐릭터 소개 장면으로
+                        gameViewModel.startNewGame(
+                            slotId = selectedSlotId,
+                            playerName = playerName,
+                            isBoy = isBoy
+                        )
+                        screen = "reveal"
                     },
                 )
                 "hair" -> HairColorScreen(
@@ -93,14 +133,6 @@ class MainActivity : ComponentActivity() {
                     onBack = { screen = "gender" },
                     onSelect = { white ->
                         hairWhite = white
-                        screen = "confirm"
-                    },
-                )
-                "confirm" -> ConfirmCharacterScreen(
-                    isBoy = isBoy,
-                    isWhiteHair = hairWhite,
-                    onNo = { screen = "gender" },
-                    onYes = {
                         gameViewModel.startNewGame(
                             slotId = selectedSlotId,
                             playerName = playerName,
@@ -132,6 +164,8 @@ class MainActivity : ComponentActivity() {
                                 3 -> "chapter3"
                                 4 -> "chapter4"
                                 5 -> "chapter5"
+                                6 -> "chapter6"
+                                7 -> "chapter7"
                                 else -> "report"
                             }
                         }
@@ -141,6 +175,7 @@ class MainActivity : ComponentActivity() {
                     isBoy = isBoy,
                     onResult = { addResult(it, nextChapter = 2) },
                     onNextChapter = { screen = "chapter2" },
+                    onCutscene = { cutscenePlaying = it },
                 )
                 "chapter2" -> Chapter2Screen(
                     isBoy = isBoy,
@@ -157,7 +192,16 @@ class MainActivity : ComponentActivity() {
                     onFinished = { screen = "chapter5" }, // 챕터 4를 끝내면 챕터 5로
                 )
                 "chapter5" -> Chapter5Screen(
-                    onResult = { addResult(it, nextChapter = 6) }, // 6 = 모두 끝남 (이어하기 하면 리포트로)
+                    isBoy = isBoy,
+                    onResult = { addResult(it, nextChapter = 6) },
+                    onFinished = { screen = "chapter6" }, // 챕터 5(복도)를 끝내면 챕터 6(교수님 필기 촬영)으로
+                )
+                "chapter6" -> Chapter6Screen(
+                    onResult = { addResult(it, nextChapter = 7) },
+                    onFinished = { screen = "chapter7" }, // 챕터 6(필기 촬영)을 끝내면 챕터 7(졸고 있는 푸앙이 깨우기)로
+                )
+                "chapter7" -> Chapter7Screen(
+                    onResult = { addResult(it, nextChapter = 8) }, // 8 = 모두 끝남 (이어하기 하면 리포트로)
                     onFinished = { screen = "report" }, // 마지막 챕터가 끝나면 눈치 리포트
                 )
                 "report" -> ReportScreen(
