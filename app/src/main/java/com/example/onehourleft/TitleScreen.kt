@@ -48,6 +48,7 @@ fun TitleScreen(
     onNewGame: () -> Unit,
     onLoadGame: () -> Unit,
     onLeave: () -> Unit,
+    onLeaderboard: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
@@ -92,6 +93,19 @@ fun TitleScreen(
             fill = Brush.horizontalGradient(listOf(Color(0xE6FFFFFF), Color(0xE6FFFFFF))),
             onClick = onLeave,
         ) { ButtonLabel("LEAVE", h, Color(0xFF5B6B8C), sizeRatio = 0.04f) }
+
+        // 리더보드 아이콘 (왼쪽 위): 누르면 랭킹 TOP10 화면으로
+        BounceButton(
+            w, h, x = 0.02f, y = 0.035f, width = 0.065f, height = 0.13f,
+            onClick = onLeaderboard,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_leaderboard),
+                contentDescription = "Leaderboard",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(h * 0.09f),
+            )
+        }
 
         // 마스코트 (오른쪽 위)
         Image(

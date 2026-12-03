@@ -203,7 +203,7 @@ fun LoadGameScreen(
                 onClick = {
                     val id = confirmSlot
                     confirmSlot = 0
-                    viewModel?.deleteSlot(id)            // 파일 삭제
+                    viewModel?.deleteSlot(id, removeRanking = true) // 파일 삭제: 불러오기에서 지우든 새 게임으로 덮어쓰든 리더보드 기록도 함께 지운다
                     if (!confirmDelete) onSelectSlot(id) // 새 게임이면 이어서 이름 정하기로
                 },
                 brush = WarningGradient,

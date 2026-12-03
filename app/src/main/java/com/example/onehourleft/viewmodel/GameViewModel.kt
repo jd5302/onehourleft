@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.onehourleft.data.ChapterResultEntity
 import com.example.onehourleft.data.GameDatabase
+import com.example.onehourleft.data.RankingEntity
+import com.example.onehourleft.data.RankingResult
 import com.example.onehourleft.data.SaveSlotEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +30,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _currentResults = MutableStateFlow<List<ChapterResultEntity>>(emptyList())
     val currentResults: StateFlow<List<ChapterResultEntity>> = _currentResults.asStateFlow()
+
+    private val _ranking = MutableStateFlow<List<RankingEntity>>(emptyList())
+    val ranking: StateFlow<List<RankingEntity>> = _ranking.asStateFlow()
+
+    /** 리더보드 화면에 보여줄 상위 10개 기록을 다시 읽어 온다. */
+    fun loadRanking() {
+        viewModelScope.launch {
+            // 읽기에 실패해도 앱이 꺼지지 않게 한다 (그 경우 빈 리더보드)
+            _ranking.value = runCatching { db.getTopRanking(10) }.getOrDefault(emptyList())
+        }
+    }
+
+    /** 눈치 리포트에서 "랭킹에 등록"을 눌렀을 때. 같은 이름의 기록은 한 줄만 남고, 더 빠를 때만 갱신된다. */
+    fun submitRanking(playerName: String, isBoy: Boolean, totalMs: Long, onResult: (RankingResult) -> Unit) {
+        viewModelScope.launch {
+            val result = db.submitBestRanking(RankingEntity(playerName, isBoy, totalMs))
+            _ranking.value = db.getTopRanking(10)
+            onResult(result)
+        }
+    }
 
     fun selectSlot(slotId: Int) {
         _currentSlotId.value = slotId
@@ -66,11 +88,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteSlot(slotId: Int) {
+    /**
+     * 저장 파일을 지운다. [removeRanking]이 true면(불러오기 화면의 DELETE) 그 이름의 리더보드 기록도 함께 지운다.
+     * 같은 이름의 다른 저장 파일이 남아 있으면 그 파일의 것일 수 있으니 리더보드 기록은 남겨 둔다.
+     */
+    fun deleteSlot(slotId: Int, removeRanking: Boolean = false) {
         viewModelScope.launch {
+            val name = db.getSlotById(slotId)?.playerName
             db.deleteSlotById(slotId)
             if (_currentSlotId.value == slotId) {
                 _currentResults.value = emptyList()
+            }
+            if (removeRanking && name != null && db.slotsFlow.value.none { it.playerName == name }) {
+                db.deleteRankingByName(name)
+                _ranking.value = runCatching { db.getTopRanking(10) }.getOrDefault(emptyList())
             }
         }
     }
