@@ -96,6 +96,11 @@ class MainActivity : ComponentActivity() {
                     onNewGame = { screen = "newGame" },
                     onLoadGame = { screen = "loadGame" },
                     onLeave = { finish() },
+                    onLeaderboard = { screen = "ranking" },
+                )
+                "ranking" -> LeaderboardScreen(
+                    viewModel = gameViewModel,
+                    onBack = { screen = "title" },
                 )
                 "newGame" -> LoadGameScreen(
                     viewModel = gameViewModel,
@@ -207,6 +212,10 @@ class MainActivity : ComponentActivity() {
                 "report" -> ReportScreen(
                     playerName = playerName,
                     results = decodeResults(resultsText),
+                    onRegisterRanking = { onResult ->
+                        val all = decodeResults(resultsText)
+                        gameViewModel.submitRanking(playerName, isBoy, all.sumOf { it.reactionMs }, onResult)
+                    },
                     onDone = { screen = "title" },
                 )
                 else -> ChapterOneScreen(

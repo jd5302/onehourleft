@@ -175,9 +175,9 @@ fun ChapterOneScreen(
         val shake = sin(st * 70f) * decay
 
         // 방 풍경: 눈 뜬 정도에 따라 흐리고, 시선을 돌리면 오른쪽으로 확대/기울어진다
-        // (처음엔 dawn, 다시 일어난 뒤에는 bg_room)
+        // (처음엔 dawn2, 다시 일어난 뒤에는 bg_room)
         Image(
-            painter = painterResource(if (wokeAgain) R.drawable.bg_room else R.drawable.dawn),
+            painter = painterResource(if (wokeAgain) R.drawable.bg_room else R.drawable.dawn2),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
