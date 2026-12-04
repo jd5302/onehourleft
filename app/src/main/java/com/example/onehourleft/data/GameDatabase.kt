@@ -49,6 +49,108 @@ class GameDatabase private constructor(context: Context) : SQLiteOpenHelper(
             """.trimIndent()
         )
         createRankingTable(db)
+
+        // Insertion des données virtuelles pour la démonstration
+        seedVirtualProfiles(db)
+    }
+
+    private fun seedVirtualProfiles(db: SQLiteDatabase) {
+        val now = System.currentTimeMillis()
+
+        // 1. Classement (Leaderboard) avec différents temps de réaction (en ms)
+        val dummyRankings = listOf(
+            Triple("Minho", true, 34200L),    // ~34.2s (1er rang)
+            Triple("Yuna", false, 38500L),    // ~38.5s
+            Triple("Alexandre", true, 41100L), // ~41.1s
+            Triple("Chloé", false, 45800L),   // ~45.8s
+            Triple("Kenji", true, 52300L),    // ~52.3s
+            Triple("Sara", false, 59700L)     // ~59.7s
+        )
+
+        for ((name, isBoy, totalMs) in dummyRankings) {
+            val cv = ContentValues().apply {
+                put("playerName", name)
+                put("isBoy", if (isBoy) 1 else 0)
+                put("totalMs", totalMs)
+                put("achievedAt", now - (dummyRankings.indexOfFirst { it.first == name } * 3600000L))
+            }
+            db.insertWithOnConflict("ranking_by_name", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+
+        // 2. Trois slots de sauvegarde prêts pour l'écran de chargement (LoadGameScreen)
+        // Slot 1 : Minho (Jeu terminé - Chapitre 8 / Final)
+        val slot1 = ContentValues().apply {
+            put("slotId", 1)
+            put("playerName", "Minho")
+            put("isBoy", 1)
+            put("currentChapter", 8)
+            put("updatedAt", now)
+        }
+        db.insertWithOnConflict("save_slot", null, slot1, SQLiteDatabase.CONFLICT_REPLACE)
+
+        // Slot 2 : Yuna (Jeu terminé - Chapitre 8 / Final)
+        val slot2 = ContentValues().apply {
+            put("slotId", 2)
+            put("playerName", "Yuna")
+            put("isBoy", 0)
+            put("currentChapter", 8)
+            put("updatedAt", now - 7200000L)
+        }
+        db.insertWithOnConflict("save_slot", null, slot2, SQLiteDatabase.CONFLICT_REPLACE)
+
+        // Slot 3 : Alexandre (En cours - Chapitre 5)
+        val slot3 = ContentValues().apply {
+            put("slotId", 3)
+            put("playerName", "Alexandre")
+            put("isBoy", 1)
+            put("currentChapter", 5)
+            put("updatedAt", now - 14400000L)
+        }
+        db.insertWithOnConflict("save_slot", null, slot3, SQLiteDatabase.CONFLICT_REPLACE)
+
+        // 3. Résultats par chapitre pour Minho (Slot 1 - 7 chapitres réussis très rapidement)
+        val minhoChapters = listOf(
+            Pair(4200L, 1),
+            Pair(5100L, 1),
+            Pair(4800L, 1),
+            Pair(3900L, 1),
+            Pair(6200L, 1),
+            Pair(5300L, 1),
+            Pair(4700L, 1)
+        )
+        minhoChapters.forEachIndexed { index, pair ->
+            val res = ContentValues().apply {
+                put("slotId", 1)
+                put("chapter", index + 1)
+                put("success", 1)
+                put("reactionMs", pair.first)
+                put("attempts", pair.second)
+                put("playedAt", now - 3600000L + (index * 60000L))
+            }
+            db.insert("chapter_result", null, res)
+        }
+
+        // 4. Résultats par chapitre pour Yuna (Slot 2 - 7 chapitres réussis avec quelques essais en plus)
+        val yunaChapters = listOf(
+            Pair(5200L, 1),
+            Pair(6100L, 2),
+            Pair(5400L, 1),
+            Pair(4300L, 1),
+            Pair(7100L, 2),
+            Pair(5800L, 1),
+            Pair(4600L, 1)
+        )
+        yunaChapters.forEachIndexed { index, pair ->
+            val res = ContentValues().apply {
+                put("slotId", 2)
+                put("chapter", index + 1)
+                put("success", 1)
+                put("reactionMs", pair.first)
+                put("attempts", pair.second)
+                put("playedAt", now - 7200000L + (index * 60000L))
+            }
+            db.insert("chapter_result", null, res)
+        }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
