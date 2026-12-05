@@ -22,8 +22,8 @@ private const val MSG_PS5 = "I got so hooked on GTA that I skipped class.."
 private const val MSG_TIMEOUT = "You hesitated until it was too late."
 
 // 우산 영상이 시작되고 이 시간이 지나면 shining 소리를 낸다.
-// 원래 영상(27초)에서는 13초였고, 영상을 1.5배속으로 줄였으므로 13 / 1.5 ≈ 8.7초 (해가 쨍쨍하게 나오기 직전 장면)
-private const val SHINING_AT_MS = 8_700
+// 영상 재생 위치(currentPosition)는 배속과 상관없이 영상 자체의 시간 기준이다. 원본 영상 13초 지점 (해가 쨍쨍하게 나오기 직전 장면)
+private const val SHINING_AT_MS = 13_000
 
 // 챕터 1 장면의 물건들 (Figma 154:78 등 박스 안에서 회전한 이미지의 위치/크기를 계산해 둠)
 private val CHAPTER1_ITEMS = listOf(
@@ -88,9 +88,10 @@ fun FoundWayScreen(
         // PS5를 고르면 영상(gta 하는 모습)과 함께 gta_sound, 우산을 고르면 영상과 함께 13초 뒤에 shining 소리
         playing != null -> VideoCutscene(
             resId = when (playing) {
-                PS5 -> if (isBoy) R.raw.ps5_boy else R.raw.ps5_girl
-                else -> if (isBoy) R.raw.umbrella_boy else R.raw.umbrella_girl
+                PS5 -> if (isBoy) R.raw.gta6_male else R.raw.gta6_female
+                else -> if (isBoy) R.raw.umbrella_male else R.raw.umbrella_female
             },
+            speed = 2f,
             onStarted = { if (playing == PS5) SfxPlayer.play(R.raw.gta_sound, loop = true) }, // 영상이 끝날 때까지 반복
             cues = if (playing == UMBRELLA) listOf(SHINING_AT_MS to { SfxPlayer.play(R.raw.shining) }) else emptyList(),
             onFinished = {

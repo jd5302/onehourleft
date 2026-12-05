@@ -36,6 +36,7 @@ fun VideoCutscene(
     onStarted: () -> Unit = {},
     cues: List<Pair<Int, () -> Unit>> = emptyList(),
     onFinished: () -> Unit,
+    speed: Float = 1f,
 ) {
     val started by rememberUpdatedState(onStarted)
     val finished by rememberUpdatedState(onFinished)
@@ -84,6 +85,13 @@ fun VideoCutscene(
                 vv.setOnPreparedListener { mp ->
                     mp.isLooping = false
                     mp.setVolume(0f, 0f)
+                    if (speed != 1f) {
+                        try {
+                            mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "재생 속도 설정 실패", e)
+                        }
+                    }
                     vv.start()
                     started()
                 }
