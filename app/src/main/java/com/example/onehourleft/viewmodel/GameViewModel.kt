@@ -8,6 +8,7 @@ import com.example.onehourleft.data.GameDatabase
 import com.example.onehourleft.data.RankingEntity
 import com.example.onehourleft.data.RankingResult
 import com.example.onehourleft.data.SaveSlotEntity
+import com.example.onehourleft.data.FirebaseRankingManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = GameDatabase.getInstance(application)
+    private val firebaseManager = FirebaseRankingManager()
 
     val allSlots: StateFlow<List<SaveSlotEntity>> = db.slotsFlow
 
@@ -34,19 +36,58 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _ranking = MutableStateFlow<List<RankingEntity>>(emptyList())
     val ranking: StateFlow<List<RankingEntity>> = _ranking.asStateFlow()
 
+    init {
+        // Envoi automatique d'un score de test vers Firebase au démarrage de l'app
+        viewModelScope.launch {
+            runCatching {
+                firebaseManager.uploadScore(
+                    RankingEntity(
+                        playerName = "TestFirebase",
+                        isBoy = true,
+                        totalMs = 28400L
+                    )
+                )
+            }.onSuccess {
+                android.util.Log.d("FIREBASE_TEST", "Score de test envoyé avec succès sur Firestore !")
+            }.onFailure { error ->
+                android.util.Log.e("FIREBASE_TEST", "Erreur d'envoi Firestore : ${error.message}")
+            }
+        }
+    }
+
     /** 리더보드 화면에 보여줄 상위 10개 기록을 다시 읽어 온다. */
     fun loadRanking() {
         viewModelScope.launch {
-            // 읽기에 실패해도 앱이 꺼지지 않게 한다 (그 경우 빈 리더보드)
-            _ranking.value = runCatching { db.getTopRanking(10) }.getOrDefault(emptyList())
+            try {
+                val onlineRanking = firebaseManager.fetchTopRankings(10)
+                if (onlineRanking.isNotEmpty()) {
+                    _ranking.value = onlineRanking
+                } else {
+                    _ranking.value = db.getTopRanking(10)
+                }
+            } catch (e: Exception) {
+                // En cas de problème réseau, affichage du cache local
+                _ranking.value = runCatching { db.getTopRanking(10) }.getOrDefault(emptyList())
+            }
         }
     }
 
     /** 눈치 리포트에서 "랭킹에 등록"을 눌렀을 때. 같은 이름의 기록은 한 줄만 남고, 더 빠를 때만 갱신된다. */
     fun submitRanking(playerName: String, isBoy: Boolean, totalMs: Long, onResult: (RankingResult) -> Unit) {
         viewModelScope.launch {
-            val result = db.submitBestRanking(RankingEntity(playerName, isBoy, totalMs))
-            _ranking.value = db.getTopRanking(10)
+            val entry = RankingEntity(playerName, isBoy, totalMs)
+            
+            // 1. Sauvegarde locale
+            val result = db.submitBestRanking(entry)
+
+            // 2. Synchronisation Firebase en arrière-plan
+            try {
+                firebaseManager.uploadScore(entry)
+                loadRanking() // Recharge la liste à jour
+            } catch (e: Exception) {
+                _ranking.value = db.getTopRanking(10)
+            }
+
             onResult(result)
         }
     }
