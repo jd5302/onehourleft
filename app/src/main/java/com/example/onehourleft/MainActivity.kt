@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
             // 챕터 3(버스 안내방송이 잘 들리도록), 챕터 4(복도 소리)·챕터 6·7(강의 소리)가 잘 들리도록. 그 밖의 화면에서는 계속 재생하고, 끈 곳에서 나오면 멈춘 자리에서 이어서 튼다.
             var cutscenePlaying by remember { mutableStateOf(false) }
             LaunchedEffect(screen, cutscenePlaying) {
-                music.setAllowed(screen != "chapter1" && screen != "chapter3" && screen != "chapter4" && screen != "chapter6" && screen != "chapter7" && !cutscenePlaying)
+                music.setAllowed(screen != "chapter1" && screen != "chapter3" && screen != "chapter4" && screen != "chapter6" && screen != "chapter7" && screen != "epilogue" && !cutscenePlaying)
             }
 
             when (screen) {
@@ -207,8 +207,20 @@ class MainActivity : ComponentActivity() {
                 )
                 "chapter7" -> Chapter7Screen(
                     onResult = { addResult(it, nextChapter = 8) }, // 8 = 모두 끝남 (이어하기 하면 리포트로)
-                    onFinished = { screen = "report" }, // 마지막 챕터가 끝나면 눈치 리포트
+                    onFinished = { screen = "epilogue" }, // 마지막 챕터가 끝나면 에필로그 → 눈치 리포트
                 )
+                "epilogue" -> {
+                    val score = nunchiScore(decodeResults(resultsText))
+                    VideoCutscene(
+                        resId = when {
+                            score >= 90 -> if (isBoy) R.raw.graduate_student_male else R.raw.graduate_student_female
+                            score >= 80 -> R.raw.no_course
+                            score >= 60 -> R.raw.assignment
+                            else -> R.raw.more_class
+                        },
+                        onFinished = { screen = "report" },
+                    )
+                }
                 "report" -> ReportScreen(
                     playerName = playerName,
                     results = decodeResults(resultsText),
