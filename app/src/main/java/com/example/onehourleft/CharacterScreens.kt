@@ -120,7 +120,7 @@ fun GenderScreen(
     CharacterFrame(onBack) {
         LoadButton(
             x(203f), y(58f), x(418f), y(58f),
-            text = "Are you BOY or GIRL?", fontSize = fs(30f), spacing = fs(4.2f), onClick = null,
+            text = "Select your gender", fontSize = fs(30f), spacing = fs(4.2f), onClick = null,
         )
         CharacterChoice(R.drawable.char_boy_black, x(203f), y(138f), x(201f), y(201f)) { onSelect(true) }
         CharacterChoice(R.drawable.char_girl_black, x(420f), y(138f), x(201f), y(201f)) { onSelect(false) }

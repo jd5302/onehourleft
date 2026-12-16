@@ -66,10 +66,11 @@ private const val PUANG_Y = 147f
 private const val HAND_X = 498f
 private const val HAND_Y = 408f
 
-// 푸앙이 머리 기울기: 몸통 아래(책상)를 축으로, 최대 이만큼 기울고 옆으로 밀린다 (1 = 오른쪽 끝, -1 = 왼쪽 끝)
-private val PUANG_PIVOT = Offset(694f, 690f)
-private const val PUANG_TILT_DEG = 12f
-private const val PUANG_SHIFT = 40f
+// 푸앙이 몸 기울기: 의자에 앉은 자리(그림 맨 아래 가운데)를 축으로 기울인다 (1 = 오른쪽 끝, -1 = 왼쪽 끝).
+// 옆으로 밀지 않으므로 엉덩이는 의자 위에 그대로 있고 몸만 기운다.
+// (예전에는 12°로 기울이면서 40px 옆으로 밀었는데, 그러면 몸 전체가 의자에서 벗어났다. 머리가 움직이는 거리는 예전과 같게 18.5°)
+private val PUANG_PIVOT = Offset(694f, 695f)
+private const val PUANG_TILT_DEG = 18.5f
 
 // 폰을 돌릴 때: 손이 옆으로 밀리고 기울어진다
 private val HAND_PIVOT = Offset(610f, 768f)
@@ -82,7 +83,7 @@ private const val DELAY_S = 0.25f          // 폰이 가리킨 곳을 이만큼 
 private const val FOLLOW_SMOOTH = 8f       // 머리가 움직이는 부드러움
 private const val RIGHT_ONLY_AT_S = 7f     // 이때쯤부터 푸앙이가 오른쪽으로만 기울인다
 private const val RIGHT_ONLY_RAMP_S = 1f   // 바뀌는 데 걸리는 시간 (6.5 ~ 7.5초)
-private const val RIGHT_REST = 0.6f        // 그 뒤로는 적어도 이만큼 오른쪽으로 기울어 있다 (폰을 오른쪽으로 더 돌리면 더 기운다)
+private const val RIGHT_REST = 1.15f       // 그 뒤로는 이만큼 오른쪽으로 확 기울어 있다 (예전 0.6 → 왼쪽 필기가 확실히 보이게)
 
 // 폰 촬영 화면(손 층의 좌표계, 손과 함께 움직임): 이 안에 지금 장면이 비친다
 private const val VF_L = 628f
@@ -94,9 +95,21 @@ private const val VF_CENTER_X = 679f // 보여 줄 장면의 중심 (스크린 �
 private const val VF_CENTER_Y = 232f
 private const val VF_PAN = 240f      // 폰을 왼쪽 끝까지 돌리면 촬영 화면이 교수님 쪽까지 간다 (오른쪽 끝이면 오른쪽 학생들 쪽)
 
-// 판정: 폰이 이만큼 이상 한쪽을 향해야 "그쪽을 찍는다"고 본다. 그쪽 필기가 이 비율 이상 보이면 성공
+// 판정: 폰이 오른쪽으로 이만큼 이상 향하면 "오른쪽을 찍는다", 왼쪽으로 조금이라도([AIM_LEFT_MIN]) 향하면 "왼쪽을 찍는다"고 본다.
+// 그 사이(화면 가운데쯤)를 찍으면 양쪽 중 더 잘 보이는 쪽으로 판정한다. 찍는 쪽 필기가 이 비율 이상 보이면 성공
 private const val AIM_MIN = 0.4f
+private const val AIM_LEFT_MIN = 0.15f
 private const val CLEAR_VISIBLE = 0.70f
+
+/** 폰이 [aim]을 향해 찍었을 때, 푸앙이 기울기가 [follow]라면 필기가 잘 보이는가 */
+private fun shotIsClear(aim: Float, follow: Float): Boolean {
+    val visible = when {
+        aim <= -AIM_LEFT_MIN -> visibleOf(VISIBLE_LEFT, follow)   // 왼쪽 (조금만 기울여도 된다)
+        aim >= AIM_MIN -> visibleOf(VISIBLE_RIGHT, follow)        // 오른쪽
+        else -> maxOf(visibleOf(VISIBLE_LEFT, follow), visibleOf(VISIBLE_RIGHT, follow)) // 가운데
+    }
+    return visible >= CLEAR_VISIBLE
+}
 
 /**
  * 푸앙이가 기울어진 정도(-1 ~ 1)에 따라 보이는 필기의 비율. ch5_puang를 기울여 직접 재 본 값이다 (9칸: -1, -0.75, ... , 1).
@@ -131,7 +144,7 @@ fun Chapter6Screen(
     when (result) {
         true -> ChapterClearScreen(
             chapterLabel = "CHAPTER 6 COMPLETE",
-            title = "NOTES SECURED",
+            title = "LET'S WAKE OUR FRIENDS!",
             onGo = onFinished, // 마지막 챕터: 눈치 리포트로
         )
         false -> GameOverScreen(
@@ -266,9 +279,8 @@ private fun NotesScene(onFinished: (success: Boolean, reactionMs: Long, timedOut
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 20.dp),
                 u = maxWidth / 824f,
                 onClick = {
-                    // 폰이 향한 쪽(왼쪽/오른쪽) 필기가 푸앙이 머리에 가려지지 않고 잘 보이면 성공
-                    shotClear = abs(aim) >= AIM_MIN &&
-                        visibleOf(if (aim < 0f) VISIBLE_LEFT else VISIBLE_RIGHT, follow) >= CLEAR_VISIBLE
+                    // 폰이 향한 쪽(왼쪽/가운데/오른쪽) 필기가 푸앙이 머리에 가려지지 않고 잘 보이면 성공
+                    shotClear = shotIsClear(aim, follow)
                     shotAt = elapsedMs
                 },
             )
@@ -384,10 +396,8 @@ private fun DrawScope.drawClassroom(plate: ImageBitmap, dozerHeads: List<ImageBi
             }
         }
     }
-    translate(PUANG_SHIFT * follow, 0f) {
-        rotate(PUANG_TILT_DEG * follow, pivot = PUANG_PIVOT) {
-            drawImage(puang, Offset(PUANG_X, PUANG_Y))
-        }
+    rotate(PUANG_TILT_DEG * follow, pivot = PUANG_PIVOT) { // 앉은 자리를 축으로 몸만 기운다 (옆으로 밀지 않는다)
+        drawImage(puang, Offset(PUANG_X, PUANG_Y))
     }
 }
 

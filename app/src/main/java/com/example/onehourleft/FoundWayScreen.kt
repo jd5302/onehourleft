@@ -14,7 +14,8 @@ import androidx.compose.ui.graphics.Color
 private const val UMBRELLA = "umbrella"
 private const val BAG = "bag"
 private const val PS5 = "ps5"
-private const val BAG_SIZE = 78f // 가방 크기(Figma px). 예전 47.46에서 키움
+private const val BAG_SIZE = 52f // 가방 크기(Figma px)
+private const val UMBRELLA_SIZE = 80f // 우산 이미지 크기(Figma px, 회전 전)
 
 // 게임 오버 화면의 문구 (Figma 77:290 / 77:284)
 private const val MSG_UMBRELLA = "The sun is shining brightly today."
@@ -25,18 +26,18 @@ private const val MSG_TIMEOUT = "You hesitated until it was too late."
 // 영상 재생 위치(currentPosition)는 배속과 상관없이 영상 자체의 시간 기준이다. 원본 영상 13초 지점 (해가 쨍쨍하게 나오기 직전 장면)
 private const val SHINING_AT_MS = 13_000
 
-// 챕터 1 장면의 물건들 (Figma 154:78 등 박스 안에서 회전한 이미지의 위치/크기를 계산해 둠)
+// 챕터 1 장면의 물건들 (배경 bg_room 기준, Figma 프레임 824×412 px)
 private val CHAPTER1_ITEMS = listOf(
-    // 우산: 160.158 박스 안에 117.245 이미지를 -60° 회전
+    // 우산: 문 앞 매트 위에 -60° 기울여 놓는다 (중심 ≈ 150, 350)
     SceneItem(UMBRELLA, R.drawable.item_umbrella,
-        65f + (160.158f - 117.245f) / 2f, 251f + (160.158f - 117.245f) / 2f, 117.245f, 117.245f,
+        150f - UMBRELLA_SIZE / 2f, 350f - UMBRELLA_SIZE / 2f, UMBRELLA_SIZE, UMBRELLA_SIZE,
         rotation = -60f, effect = PickEffect.SHAKE, flash = Color(0xFFFF0004)),
-    // 가방: 원래 크기(47.46)에서 키웠다. 중심은 원래 자리(≈292.6, 282.6)를 그대로 유지한다.
+    // 가방: 옷장과 책상 사이 바닥 (중심 ≈ 295, 300)
     SceneItem(BAG, R.drawable.item_bag,
-        292.6f - BAG_SIZE / 2f, 282.6f - BAG_SIZE / 2f, BAG_SIZE, BAG_SIZE,
+        295f - BAG_SIZE / 2f, 300f - BAG_SIZE / 2f, BAG_SIZE, BAG_SIZE,
         rotation = -4.79f, effect = PickEffect.BOUNCE, flash = Color(0xFF6DF5FF)),
-    // PS5: 책상 위(창문 쪽, 모니터 오른쪽)에 놓여 있다. 책상 윗면 y≈203, 중심 x≈478. 고르면 게임 오버(수업 빼먹음)
-    SceneItem(PS5, R.drawable.item_ps5, 448f, 140f, 60f, 63f,
+    // PS5: 책상 위(서랍 위쪽)에 놓여 있다. 책상 윗면 y≈228. 고르면 게임 오버(수업 빼먹음)
+    SceneItem(PS5, R.drawable.item_ps5, 440f, 188f, 38f, 40f,
         effect = PickEffect.BOB, flash = Color(0xFFFFFF00)),
 )
 
@@ -92,7 +93,10 @@ fun FoundWayScreen(
                 else -> if (isBoy) R.raw.umbrella_male else R.raw.umbrella_female
             },
             speed = 2f,
-            onStarted = { if (playing == PS5) SfxPlayer.play(R.raw.gta_sound, loop = true) }, // 영상이 끝날 때까지 반복
+            onStarted = {
+                if (playing == PS5) SfxPlayer.play(R.raw.gta_sound, loop = true) // 영상이 끝날 때까지 반복
+                else SfxPlayer.play(R.raw.bgm_baeksu, loop = true) // 우산 영상: "백수의 하루" 배경음 (영상이 끝나면 함께 멈춘다)
+            },
             cues = if (playing == UMBRELLA) listOf(SHINING_AT_MS to { SfxPlayer.play(R.raw.shining) }) else emptyList(),
             onFinished = {
                 gameOverMessage = cutsceneMessage // 영상이 끝나면 게임 오버
@@ -105,13 +109,13 @@ fun FoundWayScreen(
         )
         picked == BAG -> ChapterClearScreen(
             chapterLabel = "CHAPTER 1 COMPLETE",
-            title = "READY TO GO TO THE STATION",
+            title = "READY TO GO TO THE BUS STOP?",
             onGo = onNextChapter,
         )
         else -> FoundWayScene(
-            background = R.drawable.bg_room_2,
-            bannerColor = GameCream,
-            bannerGradient = GameGradient,
+            background = R.drawable.bg_room,
+            bannerColor = Color(0x8C2A1C12),     // 방 배경(노을빛 나무 톤)에 어울리는 반투명 짙은 갈색
+            bannerTextColor = Color(0xFFFFF1DC), // 따뜻한 크림색 단색 글씨
             items = CHAPTER1_ITEMS,
             player = playerSprite(isBoy),
             onReaction = { reactionMs = it },

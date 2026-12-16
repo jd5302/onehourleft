@@ -5,8 +5,18 @@ import android.util.Log
 import android.widget.VideoView
 import androidx.annotation.RawRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +47,8 @@ fun VideoCutscene(
     cues: List<Pair<Int, () -> Unit>> = emptyList(),
     onFinished: () -> Unit,
     speed: Float = 1f,
+    /** true면 오른쪽 위에 SKIP 버튼을 보여 준다. 누르면 바로 [onFinished] (소리도 함께 멈춘다) */
+    skippable: Boolean = false,
 ) {
     val started by rememberUpdatedState(onStarted)
     val finished by rememberUpdatedState(onFinished)
@@ -107,6 +119,31 @@ fun VideoCutscene(
         )
         // 끝나기 직전에 서서히 검게
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade }.background(Color.Black))
+
+        if (skippable) {
+            val shape = RoundedCornerShape(14.dp)
+            Text(
+                "SKIP",
+                color = GameCream,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = GameFont,
+                letterSpacing = 2.sp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 16.dp, end = 20.dp)
+                    .clip(shape)
+                    .background(Color(0x8C000000))
+                    .border(1.5.dp, GameCream.copy(alpha = 0.6f), shape)
+                    .clickable {
+                        ButtonSound.play()
+                        view?.stopPlayback()
+                        SfxPlayer.stopAll()
+                        finishOnce()
+                    }
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 

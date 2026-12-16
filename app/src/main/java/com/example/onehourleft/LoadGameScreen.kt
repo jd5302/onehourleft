@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -43,11 +44,11 @@ import com.example.onehourleft.viewmodel.GameViewModel
 private const val DESIGN_W = 824f
 private const val DESIGN_H = 412f
 
-internal val LoadGradient = Brush.horizontalGradient(GameGradient)
+// 새 게임/불러오기/이름/캐릭터/리더보드 화면 글자색: 그라데이션 대신 한 가지 색(단색)
+internal val LoadGradient: Brush = SolidColor(GameBlue)
 
-private val WarningGradient = Brush.horizontalGradient(
-    listOf(Color(0xFFFF0004), Color(0xFFB4B4B4))
-)
+// 경고/삭제 글자색: 빨강 → 회색 그라데이션 대신 빨간 단색
+private val WarningGradient: Brush = SolidColor(Color(0xFFE5242A))
 
 @Composable
 fun LoadGameScreen(

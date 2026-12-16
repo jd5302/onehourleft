@@ -42,7 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -95,23 +94,24 @@ private const val GATHER_END = 0.4f
 class PlayerSprite(val walkFrames: List<Int>, val backFrames: List<Int>, val front: Int)
 
 // 조이스틱 모드 캐릭터 (Figma 프레임 px). 이미지는 세로로 긴 비율(약 3:4)
-private const val PLAYER_W = 112f
-private const val PLAYER_H = 160f
-private const val PLAYER_START_X = 360f
-private const val PLAYER_START_Y = 230f
+private const val PLAYER_W = 102f  // 처음 112 → 90으로 줄였다가 조금 다시 키움
+private const val PLAYER_H = 146f
+private const val PLAYER_START_X = 349f
+private const val PLAYER_START_Y = 200f
 private const val PLAYER_SPEED = 170f // px/초
-private const val PLAYER_HIT_INSET = 28f // 캐릭터 판정 박스는 그림보다 작게 (몸통 쪽)
+private const val PLAYER_HIT_INSET = 25f // 캐릭터 판정 박스는 그림보다 작게 (몸통 쪽)
 private const val NEAR_PAD = 14f // 이 거리 안이면 "가까이 갔다": 물건이 커지고 선택 버튼이 나온다
 
 // 걸어 다닐 수 있는 바닥: 캐릭터 발(그림 아래 가운데)의 y가 이 값보다 아래여야 한다. 침대/책상/옷장/서랍장 위로는 못 올라간다.
-// (배경 bg_room_2 그림에서 가구가 바닥과 만나는 선을 재서 구간별로 정했다)
+// (배경 bg_room 그림에서 가구가 바닥과 만나는 선을 재서 구간별로 정했다)
 private fun floorMinY(footX: Float): Float = when {
-    footX < 75f -> 345f    // 왼쪽 서랍장 앞
-    footX < 200f -> 300f   // 문 앞 매트
-    footX < 300f -> 290f   // 옷장 앞
-    footX < 482f -> 280f   // 책상과 의자 앞
-    footX < 765f -> 352f   // 침대 앞
-    else -> 372f           // 침대 옆 협탁 앞
+    footX < 72f -> 378f    // 왼쪽 서랍장 앞
+    footX < 140f -> 350f   // 열린 문 안쪽
+    footX < 200f -> 358f   // 문짝 앞 매트
+    footX < 285f -> 325f   // 옷장 앞
+    footX < 470f -> 305f   // 책상과 의자 앞
+    footX < 768f -> 378f   // 침대 앞
+    else -> 410f           // 침대 옆 협탁 앞
 }
 
 private fun canStand(x: Float, y: Float): Boolean = y + PLAYER_H >= floorMinY(x + PLAYER_W / 2f)
@@ -129,7 +129,7 @@ private const val WALK_BOB = 2.5f // 걸을 때 통통 튀는 높이 (Figma px).
 fun FoundWayScene(
     background: Int,
     bannerColor: Color,
-    bannerGradient: List<Color>,
+    bannerTextColor: Color,
     items: List<SceneItem>,
     onPicked: (id: String) -> Unit,
     /** null이 아니면 조이스틱 모드: 이 캐릭터 이미지를 움직여 물건에 닿으면 고른다. null이면 기존처럼 탭. */
@@ -232,17 +232,17 @@ fun FoundWayScene(
         Box(
             Modifier
                 .offset(x = 184 * u, y = 58 * v)
-                .size(457 * u, 58 * v)
+                // 높이는 글자 크기(u 기준)에 맞춰 딱 맞게: 예전에는 58 * v라 화면이 세로로 길면 아래가 많이 남았다
+                .size(457 * u, 44 * u)
                 .clip(RoundedCornerShape(14 * u))
                 .background(bannerColor),
-            contentAlignment = Alignment.TopCenter,
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "Find a way to go",
                 textAlign = TextAlign.Center,
-                modifier = Modifier.offset(y = 4 * v),
                 style = TextStyle(
-                    brush = Brush.linearGradient(bannerGradient),
+                    color = bannerTextColor, // 단색 글씨
                     fontFamily = GameFont, // Figma 폰트(Idiqlat Light)가 프로젝트에 없어 대체
                     fontWeight = FontWeight.Light,
                     fontSize = (30 * u.value).sp,
@@ -322,8 +322,8 @@ fun FoundWayScene(
 }
 
 /**
- * 물건 가까이 갔을 때 나오는 선택 버튼. 이 게임의 다른 버튼(결과 화면의 LET’s GO 등)처럼
- * 흰색 둥근 버튼 + 굵은 세리프 영문 + 제목 배너와 같은 파랑→하늘색 그라데이션을 쓰고,
+ * 물건 가까이 갔을 때 나오는 선택 버튼. 챕터 1의 "Find a way to go" 배너와 같은 반투명 짙은 갈색 바탕에
+ * 크림색 단색 글씨 + 탭(누르기) 아이콘을 써서 배경 그림에 어울리게 했다.
  * 나타날 때 톡 튀어나오고 그 뒤로 숨 쉬듯 살짝 커졌다 작아져서 눈에 띈다.
  */
 @Composable
@@ -334,7 +334,6 @@ internal fun SelectButton(
     label: String = "SELECT",
     clickSound: Boolean = true,
 ) {
-    val gradient = GameGradient
     val pop = remember { Animatable(0.5f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 500f)) }
     val pulse by rememberInfiniteTransition(label = "selectPulse").animateFloat(
@@ -353,7 +352,8 @@ internal fun SelectButton(
             }
             .size(150 * u, 52 * u)
             .clip(RoundedCornerShape(14 * u))
-            .creamCard(RoundedCornerShape(14 * u))
+            .background(BUTTON_BG, RoundedCornerShape(14 * u))
+            .border(1.5.dp, BUTTON_INK.copy(alpha = 0.45f), RoundedCornerShape(14 * u))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -365,15 +365,19 @@ internal fun SelectButton(
             text = label,
             softWrap = false,
             style = TextStyle(
-                brush = Brush.linearGradient(gradient),
+                color = BUTTON_INK, // 단색 글씨
                 fontFamily = GameFont,
                 fontWeight = FontWeight.Bold,
-                fontSize = (24 * u.value).sp,
-                letterSpacing = (3.4f * u.value).sp,
+                fontSize = (22 * u.value).sp,
+                letterSpacing = (3f * u.value).sp,
             ),
         )
     }
 }
+
+// 선택/OPEN 버튼 색: 챕터 1 배너와 같은 반투명 짙은 갈색 + 크림색
+private val BUTTON_BG = Color(0x8C2A1C12)
+private val BUTTON_INK = Color(0xFFFFF1DC)
 
 /** 연출의 마지막 20% 동안 0 → 1 */
 private fun fadeOut(after: Float): Float = ((after - 0.8f) / 0.2f).coerceIn(0f, 1f)

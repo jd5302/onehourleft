@@ -211,14 +211,22 @@ class MainActivity : ComponentActivity() {
                 )
                 "epilogue" -> {
                     val score = nunchiScore(decodeResults(resultsText))
+                    // 영상(무음)과 길이를 맞춰 따로 만든 소리: 영상이 재생되기 시작하는 순간 같이 튼다
+                    // 엔딩은 눈치 등급(nunchiGrade)과 같은 기준으로 나뉜다: 90 / 70 / 40
+                    val (video, sound) = when {
+                        score >= 90 -> if (isBoy) R.raw.graduate_student_male to R.raw.grad_sound_male
+                                       else R.raw.graduate_student_female to R.raw.grad_sound_female // 대학원 권유
+                        score >= 70 -> R.raw.no_course to R.raw.course_off_sound   // 휴강
+                        score >= 40 -> R.raw.assignment to R.raw.assignment_sound  // 과제
+                        else -> R.raw.more_class to R.raw.add_sound                // 추가 수업
+                    }
+                    // 미리 불러 두어 영상 시작과 동시에 바로 소리가 나게 한다 (장면을 떠나면 VideoCutscene이 정리한다)
+                    val voice = androidx.compose.runtime.remember(sound) { SfxPlayer.prepare(sound) }
                     VideoCutscene(
-                        resId = when {
-                            score >= 90 -> if (isBoy) R.raw.graduate_student_male else R.raw.graduate_student_female
-                            score >= 80 -> R.raw.no_course
-                            score >= 60 -> R.raw.assignment
-                            else -> R.raw.more_class
-                        },
+                        resId = video,
+                        onStarted = { voice.start() },
                         onFinished = { screen = "report" },
+                        skippable = true, // 오른쪽 위 SKIP → 바로 눈치 리포트로
                     )
                 }
                 "report" -> ReportScreen(
