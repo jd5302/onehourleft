@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -29,6 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +51,8 @@ fun TitleScreen(
     onLoadGame: () -> Unit,
     onLeave: () -> Unit,
     onLeaderboard: () -> Unit,
+    onLogOut: () -> Unit = {},
+    accountEmail: String? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
@@ -60,6 +64,30 @@ fun TitleScreen(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (!accountEmail.isNullOrBlank()) {
+            Box(
+                Modifier
+                    .offset(w * 0.25f, h * 0.022f)
+                    .size(w * 0.5f, h * 0.055f)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0x88123A8C)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = accountEmail,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = w * 0.02f),
+                    style = TextStyle(
+                        fontFamily = GameFont,
+                        fontSize = (h.value * 0.036f).sp,
+                        letterSpacing = (h.value * 0.003f).sp,
+                    ),
+                )
+            }
+        }
 
         // 타이틀 (x 0.232~0.768, y 0.083~0.263): 크림색 둥근 카드 + 네이비→하늘색 글자
         Card(w, h, x = 0.232f, y = 0.083f, width = 0.536f, height = 0.18f, modifier = Modifier) {
@@ -93,6 +121,12 @@ fun TitleScreen(
             fill = Brush.horizontalGradient(listOf(Color(0xE6FFFFFF), Color(0xE6FFFFFF))),
             onClick = onLeave,
         ) { ButtonLabel("LEAVE", h, Color(0xFF5B6B8C), sizeRatio = 0.04f) }
+
+        BounceButton(
+            w, h, x = 0.813f, y = 0.819f, width = 0.138f, height = 0.081f,
+            fill = Brush.horizontalGradient(listOf(Color(0xE6FFFFFF), Color(0xE6FFFFFF))),
+            onClick = onLogOut,
+        ) { ButtonLabel("LOG OUT", h, Color(0xFF5B6B8C), sizeRatio = 0.04f) }
 
         // 리더보드 아이콘 (왼쪽 위): 누르면 랭킹 TOP10 화면으로
         BounceButton(

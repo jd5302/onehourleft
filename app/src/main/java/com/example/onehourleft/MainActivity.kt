@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +17,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.onehourleft.viewmodel.AuthState
+import com.example.onehourleft.viewmodel.AuthViewModel
 import com.example.onehourleft.viewmodel.GameViewModel
 
 class MainActivity : ComponentActivity() {
@@ -66,7 +69,10 @@ class MainActivity : ComponentActivity() {
         setContent {
           ProvideTextStyle(TextStyle(fontFamily = GameFont)) {
             val gameViewModel: GameViewModel = viewModel()
+            val authViewModel: AuthViewModel = viewModel()
+            val authState by authViewModel.authState.collectAsState()
             var screen by rememberSaveable { mutableStateOf("title") }
+            var showLogin by rememberSaveable { mutableStateOf(false) }
             var selectedSlotId by rememberSaveable { mutableIntStateOf(1) }
             var playerName by rememberSaveable { mutableStateOf("") }
             var isBoy by rememberSaveable { mutableStateOf(true) }
@@ -91,12 +97,33 @@ class MainActivity : ComponentActivity() {
                 music.setAllowed(screen != "chapter1" && screen != "chapter3" && screen != "chapter4" && screen != "chapter6" && screen != "chapter7" && screen != "epilogue" && !cutscenePlaying)
             }
 
-            when (screen) {
+            LaunchedEffect(authState) {
+                if (authState is AuthState.SignedOut) {
+                    screen = "title"
+                    showLogin = false
+                    resultsText = ""
+                    cutscenePlaying = false
+                }
+            }
+
+            when (val auth = authState) {
+                AuthState.Loading -> AuthLoadingScreen()
+                AuthState.SignedOut -> if (showLogin) {
+                    LoginScreen(
+                        viewModel = authViewModel,
+                        onLeave = { finish() },
+                    )
+                } else {
+                    StartScreen(onTap = { showLogin = true })
+                }
+                is AuthState.SignedIn -> when (screen) {
                 "title" -> TitleScreen(
                     onNewGame = { screen = "newGame" },
                     onLoadGame = { screen = "loadGame" },
                     onLeave = { finish() },
                     onLeaderboard = { screen = "ranking" },
+                    onLogOut = { authViewModel.signOut() },
+                    accountEmail = auth.email,
                 )
                 "ranking" -> LeaderboardScreen(
                     viewModel = gameViewModel,
@@ -234,6 +261,7 @@ class MainActivity : ComponentActivity() {
                     playerName = playerName,
                     onSceneEnd = { screen = "game" },
                 )
+                }
             }
           }
         }
