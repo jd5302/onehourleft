@@ -53,7 +53,7 @@ import kotlin.math.sin
 //  2) 게임: 복도를 옆에서 본 장면 (Figma 824×412 프레임 두 장을 이어 붙인 가로로 긴 복도).
 //     가상 조이스틱으로 복도 바닥 위를 걸어 726호 문 앞까지 가서 OPEN 버튼으로 들어간다. 복도를 오가는 푸앙이에게 닿으면 실패.
 //     제한시간 안에 못 가면 화면이 하얘지며 실패.
-//  3) 문을 열고 들어가면 "CHAPTER 5 COMPLETE / WAY TO GO CLASS" 화면 → 챕터 6.
+//  3) 문을 열고 들어가면 "CHAPTER 5 COMPLETE / LET'S GO TO CLASS" 화면 → 챕터 6.
 // 좌표는 모두 Figma 프레임(824×412) 기준이고, 복도 전체(월드)는 가로 두 장 = 1648.
 // ───────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -104,16 +104,18 @@ private fun puangX(p: PuangSpot, elapsedMs: Long): Float =
 private fun puangFacingRight(p: PuangSpot, elapsedMs: Long): Boolean =
     kotlin.math.cos(p.speed / p.amp * (elapsedMs / 1000f) + p.phase) >= 0f
 
-// 복도 바닥(y 330~402)에만 있는 푸앙이들. 위쪽/아래쪽 줄을 번갈아 서서 왔다 갔다 하므로, 타이밍을 보고 지나가야 한다.
+// 복도 바닥(y 330~402)에만 있는 푸앙이들. 위쪽/가운데/아래쪽 줄에 서서 왔다 갔다 하므로, 타이밍을 보고 지나가야 한다.
 private val PUANGS = listOf(
     PuangSpot(R.drawable.ch5n_puang_phone, 330f, 345f, 70f, 38f, 0.0f),
     PuangSpot(R.drawable.ch5n_puang_backpack, 490f, 394f, 80f, 62f, 1.7f),
-    PuangSpot(R.drawable.ch5n_puang_reading, 650f, 350f, 60f, 26f, 3.1f),
     PuangSpot(R.drawable.ch5n_puang_glasses, 810f, 396f, 90f, 78f, 0.6f),
     PuangSpot(R.drawable.ch5n_puang_jacket, 970f, 342f, 80f, 52f, 2.4f),
     PuangSpot(R.drawable.ch5n_puang_walking, 1130f, 392f, 100f, 90f, 4.0f),
     PuangSpot(R.drawable.ch5n_puang_backpack, 1290f, 348f, 70f, 44f, 5.2f),
-    PuangSpot(R.drawable.ch5n_puang_phone, 1390f, 394f, 50f, 40f, 1.1f),
+    // 가운데 줄: 위/아래 줄 사이(가운데)로만 걸어가면 아무와도 안 부딪혔던 것을 막는다
+    PuangSpot(R.drawable.ch5n_puang_walking, 410f, 370f, 55f, 50f, 2.0f),
+    PuangSpot(R.drawable.ch5n_puang_glasses, 730f, 368f, 65f, 58f, 4.4f),
+    PuangSpot(R.drawable.ch5n_puang_reading, 1050f, 372f, 60f, 34f, 0.9f),
 )
 
 @Composable
@@ -130,7 +132,7 @@ fun Chapter5Screen(
     when (result) {
         true -> ChapterClearScreen(
             chapterLabel = "CHAPTER 5 COMPLETE",
-            title = "WAY TO GO CLASS",
+            title = "LET'S GO TO CLASS",
             onGo = onFinished, // 챕터 6으로
         )
         false -> GameOverScreen(

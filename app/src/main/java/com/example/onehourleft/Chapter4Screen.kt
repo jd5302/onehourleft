@@ -61,8 +61,8 @@ import kotlin.math.sin
 //  - 홀수층(왼쪽): 푸앙이들로 꽉 찼지만 가운데에 딱 한 사람이 설 자리가 있다.
 //      그 자리에 타면 푸앙이들이 깜짝 놀란(당황한) 표정으로 바뀌고, 엘리베이터 위 빨간 표시등 옆에 "만원"이 켜진다.
 //      만원이라 이 엘리베이터는 출발하지 않는다. (문이 닫히려다 다시 열리기를 되풀이한다)
-//  - 짝수층(오른쪽): 푸앙이들이 계속 내린다. 10초쯤 지나면 줄 서 있던 푸앙이들도 엘리베이터 안의 푸앙이들도 모두 사라져
-//      텅 빈 엘리베이터에 혼자 탈 수 있다.
+//  - 짝수층(오른쪽): 닫혀 있다가 3초쯤 한 번 열리고, 안의 푸앙이 4마리가 한 명씩 내려 걸어 나간다.
+//      다 나가면(약 8초) 텅 빈 엘리베이터에 혼자 탈 수 있다.
 // 15초가 지났을 때 텅 빈 짝수층 엘리베이터에 타 있으면 성공. 홀수층(만원)에 타 있거나 바닥에 남아 있으면 실패.
 
 // 모든 좌표는 elevator_2 등을 절반으로 줄인 1376×768 이미지(elev_bg.png) 기준 픽셀이다.
@@ -110,10 +110,12 @@ private const val WALK_BOB = 5f
 // 타임라인 (ms)
 private const val PLAY_MS = TIME_LIMIT_MS            // 이때 문이 닫힌다
 private const val LEFT_QUEUE_LEAVE_S = 8.6f           // (오른쪽) 줄 서 있던 푸앙이들이 떠나기 시작
-private const val RIGHT_EMPTY_FROM_S = 9.6f           // (오른쪽) 엘리베이터 안이 비워지기 시작 → 10.4초에 텅 빔
-private const val RIGHT_EMPTY_TO_S = 10.4f
-private const val RIGHT_ENTER_MS = 10_400L            // 이때부터 오른쪽 엘리베이터에 탈 수 있다
-private const val STREAM_STOP_S = 6.1f                // 이후로는 새로 내리는 푸앙이가 없다 (내리는 데 3.4초가 걸려 9.6초 전에 모두 사라진다)
+
+// (오른쪽 짝수층) 처음에는 문이 닫혀 있다가 [R_OPEN_AT_S]초에 한 번만 열리고, 그 뒤로는 열린 채로 있다.
+// 문이 열리면 안에 줄 선 푸앙이 4마리가 한 명씩 내려 걸어 나가고, 다 나가면 텅 빈 엘리베이터에 탈 수 있다.
+private const val R_OPEN_AT_S = 3.0f                  // 문이 열리기 시작하는 시각
+private const val R_OPEN_S = 0.6f                     // 문이 열리는 데 걸리는 시간
+private const val RIGHT_ENTER_MS = 7_800L             // 이때부터 오른쪽 엘리베이터에 탈 수 있다 (마지막 푸앙이가 문턱을 다 내려선 뒤)
 private const val CLOSE_MS = 1200L
 private const val END_HOLD_MS = 1000L
 
@@ -173,17 +175,49 @@ private val QUEUE = listOf(
     QueueSlot(Pose(R.drawable.queue_a_r2, 1303f, 459f, 73f, 215f), Pose(R.drawable.queue_b_r2, 1311f, 460f, 65f, 221f), true, edge = 1),
 )
 
-// 오른쪽에서 내리는 푸앙이: 엘리베이터 안쪽에서 정면으로 한 걸음씩 나서고(queue_a_l2), 문턱을 넘어 바닥에 내려서며
-// 오른쪽으로 몸을 돌려 옆모습(puang.png)으로 걸어서 떠난다.
-private const val STREAM_COUNT = 4
-private const val STREAM_PERIOD_S = 3.4f
-private const val STREAM_GAP_S = 0.85f
-private const val STREAM_X0 = 1045f   // 문 가운데
-private const val STREAM_H = 215f     // 문턱 앞(크기 1.0)에서의 키
-private const val FRONT_SRC_W = 122f  // queue_a_l2.png
-private const val FRONT_SRC_H = 217f
-private const val PUANG_SRC_W = 109f  // puang.png
-private const val PUANG_SRC_H = 237f
+// 오른쪽에서 내리는 푸앙이 (ch4 그림처럼): 엘리베이터 안에 푸앙이들이 사선 한 줄로 서 있다가,
+// 맨 앞 푸앙이가 문턱을 내려와 오른쪽으로 뒤뚱뒤뚱 걸어 나가면 뒤의 푸앙이들이 한 칸씩 앞으로 당겨 선다. 이렇게 한 명씩 나간다.
+// 그림은 ch4에서 오려 낸 ele1~4: 서 있을 때는 ele2/ele4, 걸을 때는 ele1/ele3을 한 걸음마다 번갈아 그린다. (투명해지지 않는다)
+private class Exiter(val delayS: Float, val laneFeet: Float)
+private const val EXIT_FIRST_S = R_OPEN_AT_S + 0.7f // 첫 푸앙이가 내리는 시각 (문이 거의 다 열린 뒤)
+private const val EXIT_INTERVAL_S = 1.2f            // 한 명 내리고 다음 푸앙이가 내리기까지
+
+/** ele1~4.png(1024×1536) 안에서 푸앙이가 차지하는 영역 (뿔 끝 ~ 발 끝). 이 영역을 잘라 키를 맞춰 그린다. */
+private class EleSprite(val res: Int, val l: Int, val t: Int, val r: Int, val b: Int)
+private val ELE_STAND = listOf(
+    EleSprite(R.drawable.ele2, 188, 286, 906, 1338),
+    EleSprite(R.drawable.ele4, 158, 254, 854, 1362),
+)
+private val ELE_WALK = listOf(
+    EleSprite(R.drawable.ele1, 82, 120, 958, 1452),
+    EleSprite(R.drawable.ele3, 120, 200, 868, 1414),
+)
+private const val WALK_STEP_S = 0.22f // 걷는 그림(ele1 ↔ ele3)을 바꾸는 간격
+private val EXITERS = listOf(                 // 한 번 도착할 때 내리는 푸앙이들 (0 = 맨 앞, 문 쪽)
+    Exiter(EXIT_FIRST_S + 0 * EXIT_INTERVAL_S, 700f),
+    Exiter(EXIT_FIRST_S + 1 * EXIT_INTERVAL_S, 712f),
+    Exiter(EXIT_FIRST_S + 2 * EXIT_INTERVAL_S, 704f),
+    Exiter(EXIT_FIRST_S + 3 * EXIT_INTERVAL_S, 709f),
+)
+/** 엘리베이터 안에서 줄 선 자리 (발 위치 x, y, 크기 비율). 0 = 문 바로 안쪽, 뒤로 갈수록 안쪽 깊이(오른쪽 위) 서고 작아진다 */
+private val INSIDE_SLOTS = listOf(
+    Triple(985f, 650f, 0.92f),
+    Triple(1040f, 628f, 0.87f),
+    Triple(1090f, 609f, 0.83f),
+    Triple(1135f, 593f, 0.79f),
+)
+private const val ADVANCE_DELAY_S = 0.2f   // 앞 푸앙이가 내리고 이만큼 뒤에 한 칸 당겨 서기 시작
+private const val ADVANCE_S = 0.45f        // 한 칸 당겨 서는 시간
+private const val EXIT_STEP_S = 0.45f      // 문턱을 내려서는 시간
+private const val EXIT_SPEED = 230f        // 걸어가는 속도 (이미지 px/초)
+private const val EXIT_DOWN_X = 1015f      // 문턱을 내려선 자리 x
+private const val EXIT_H = 215f            // 바닥에 내려섰을 때의 키
+
+/** 오른쪽 엘리베이터 문이 닫힌 정도 0(열림)~1(닫힘). 처음에는 닫혀 있다가 [R_OPEN_AT_S]초에 한 번 열리고 그대로 열려 있다. */
+private fun rightDoorClosed(t: Float): Float {
+    val c = (1f - (t - R_OPEN_AT_S) / R_OPEN_S).coerceIn(0f, 1f)
+    return c * c * (3f - 2f * c)
+}
 
 @Composable
 private fun ElevatorScene(
@@ -216,9 +250,9 @@ private fun ElevatorScene(
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         var insideSince = -1L
-        SfxPlayer.play(R.raw.ch4_hall_ambience, loop = true, volume = 0.6f) // 복도 소리: 장면 내내 반복
+        SfxPlayer.play(R.raw.ch4_hall_ambience, loop = true, boostDb = 6f) // 복도 웅성거림: 장면 내내 반복 (예전 볼륨 0.6 → 최대 + 6dB 증폭)
         var murmur: SfxPlayer.Prepared? = null                              // 홀수층(왼쪽) 안에 있는 동안만 웅성웅성
-        val lastExitCycle = IntArray(STREAM_COUNT) { -1 }                   // 내리는 푸앙이마다 발소리를 낸 마지막 차례
+        val exitSounded = BooleanArray(EXITERS.size) // 내리는 푸앙이마다 발소리를 냈는가
         var doorSoundPlayed = false
         while (true) {
             val now = withFrameNanos { it }
@@ -264,19 +298,14 @@ private fun ElevatorScene(
 
             // 왼쪽 엘리베이터 안에 있는 동안 웅성거림 반복, 나오면 멈춘다 (문이 닫히면 안에 있어도 멈춘다)
             val wantMurmur = elapsedMs < PLAY_MS + CLOSE_MS && py < FLOOR_TOP - 3f && px < MID_X
-            if (wantMurmur && murmur == null) murmur = SfxPlayer.play(R.raw.ch4_murmur, loop = true)
+            if (wantMurmur && murmur == null) murmur = SfxPlayer.play(R.raw.ch4_murmur, loop = true, boostDb = 5f)
             else if (!wantMurmur && murmur != null) { murmur.stop(); murmur = null }
 
-            // 오른쪽 엘리베이터에서 푸앙이가 한 명 내리기 시작할 때마다 뒤뚱뒤뚱 발소리
+            // 오른쪽 엘리베이터: 푸앙이가 한 명 내릴 때마다 뒤뚱뒤뚱 발소리
             val sec = elapsedMs / 1000f
-            for (i in 0 until STREAM_COUNT) {
-                val t = sec - i * STREAM_GAP_S
-                if (t < 0f) continue
-                val cycle = (t / STREAM_PERIOD_S).toInt()
-                val startS = cycle * STREAM_PERIOD_S + i * STREAM_GAP_S
-                if (startS > STREAM_STOP_S) continue
-                if (cycle > lastExitCycle[i]) {
-                    lastExitCycle[i] = cycle
+            EXITERS.forEachIndexed { j, ex ->
+                if (!exitSounded[j] && sec >= ex.delayS) {
+                    exitSounded[j] = true
                     SfxPlayer.play(R.raw.puang_goofy_walk, volume = 0.5f)
                 }
             }
@@ -304,8 +333,9 @@ private fun ElevatorScene(
     val bgImg = ImageBitmap.imageResource(R.drawable.elev_bg)
     val shockInside = ImageBitmap.imageResource(R.drawable.elev_left_shock)
     val emptyInside = ImageBitmap.imageResource(R.drawable.elev_right_empty)
-    val puangImg = ImageBitmap.imageResource(R.drawable.puang)               // 옆모습 (걸어서 떠날 때)
-    val frontImg = ImageBitmap.imageResource(R.drawable.queue_a_l2)          // 정면 (엘리베이터에서 나설 때)
+    val standImgs = ELE_STAND.map { ImageBitmap.imageResource(it.res) }     // 엘리베이터 안에 서 있을 때
+    val walkImgs = ELE_WALK.map { ImageBitmap.imageResource(it.res) }       // 내려서 걸어갈 때 (두 장을 번갈아)
+    val puangImgs = EleImages(standImgs, walkImgs)
     val calmPoses = QUEUE.map { ImageBitmap.imageResource(it.calm.res) }
     val shockPoses = QUEUE.map { ImageBitmap.imageResource(it.shock.res) }
 
@@ -324,8 +354,14 @@ private fun ElevatorScene(
             val t = elapsedMs / 1000f
             scale(size.width / E_W, size.height / E_H, pivot = Offset.Zero) {
                 drawInsides(bgImg, shockInside, emptyInside, t, shockP)
-                drawExitingPuangs(frontImg, puangImg, t)
+                drawExitingPuangs(puangImgs, t, ExitLayer.INSIDE)   // 엘리베이터 안에 줄 서 있는 푸앙이 (문 뒤)
+                // 오른쪽 엘리베이터 문 (도착할 때마다 열리고 닫힌다. 시간이 다 된 뒤의 마지막 닫힘은 DoorsLayer가 그린다)
+                if (elapsedMs < PLAY_MS) {
+                    drawElevatorDoors(R_X0.toFloat(), R_Y0.toFloat(), R_W.toFloat(), R_H.toFloat(), rightDoorClosed(t))
+                }
+                drawExitingPuangs(puangImgs, t, ExitLayer.THRESHOLD) // 문턱을 내려서는(줄보다 뒤) 푸앙이
                 drawQueue(calmPoses, shockPoses, t, shockP)
+                drawExitingPuangs(puangImgs, t, ExitLayer.FLOOR)     // 바닥에 내려선(줄보다 앞) 푸앙이
                 // 오른쪽 엘리베이터가 비면 그 문 앞이 은은히 반짝여서 알려 준다
                 if (elapsedMs < PLAY_MS && py >= FLOOR_TOP - 3f) {
                     if (elapsedMs >= RIGHT_ENTER_MS) {
@@ -384,18 +420,15 @@ private fun FullSign(show: Boolean, elapsed: () -> Long, u: Dp, v: Dp) {
 
 /**
  * 두 엘리베이터 안쪽. 안의 푸앙이들은 가만히 있고, 홀수층에 타면 놀란 표정으로 바뀐다([shockP]).
- * 짝수층은 [RIGHT_EMPTY_FROM_S]~[RIGHT_EMPTY_TO_S]초 사이에 안이 텅 빈 모습으로 바뀐다.
+ * 짝수층은 배경에 그려진 꽉 찬 푸앙이들 대신 처음부터 빈 안쪽을 그리고, 그 안에 줄 선 푸앙이들을 따로 그린다([drawExitingPuangs]).
  */
 private fun DrawScope.drawInsides(bg: ImageBitmap, shock: ImageBitmap, empty: ImageBitmap, t: Float, shockP: Float) {
     // 왼쪽(홀수층): 배경 그대로(평상시 표정) 위에 놀란 표정 그림을 겹쳐 서서히 바꾼다
     if (shockP > 0f) {
         drawImage(shock, IntOffset.Zero, IntSize(L_W, L_H), IntOffset(L_X0, L_Y0), IntSize(L_W, L_H), alpha = shockP)
     }
-    // 오른쪽(짝수층): 시간이 되면 텅 빈 모습으로 바뀐다
-    val emptyP = ((t - RIGHT_EMPTY_FROM_S) / (RIGHT_EMPTY_TO_S - RIGHT_EMPTY_FROM_S)).coerceIn(0f, 1f)
-    if (emptyP > 0f) {
-        drawImage(empty, IntOffset.Zero, IntSize(R_W, R_H), IntOffset(R_X0, R_Y0), IntSize(R_W, R_H), alpha = emptyP)
-    }
+    // 오른쪽(짝수층): 빈 안쪽
+    drawImage(empty, IntOffset.Zero, IntSize(R_W, R_H), IntOffset(R_X0, R_Y0), IntSize(R_W, R_H))
 }
 
 /**
@@ -448,78 +481,94 @@ private fun DrawScope.drawQueue(calm: List<ImageBitmap>, shock: List<ImageBitmap
 
 private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
 
+private enum class ExitLayer { INSIDE, THRESHOLD, FLOOR }
+
+/** 엘리베이터 안 줄에서의 자리 [slot](0~3, 소수면 두 자리 사이)의 발 위치 x, y와 크기 비율 */
+private fun insideSlot(slot: Float): Triple<Float, Float, Float> {
+    val i = slot.toInt().coerceIn(0, INSIDE_SLOTS.lastIndex)
+    val j = (i + 1).coerceAtMost(INSIDE_SLOTS.lastIndex)
+    val f = (slot - i).coerceIn(0f, 1f)
+    val a = INSIDE_SLOTS[i]
+    val b = INSIDE_SLOTS[j]
+    return Triple(lerpF(a.first, b.first, f), lerpF(a.second, b.second, f), lerpF(a.third, b.third, f))
+}
+
+private class EleImages(val stand: List<ImageBitmap>, val walk: List<ImageBitmap>)
+
 /**
- * 짝수층 엘리베이터에서 푸앙이가 끊임없이 내린다. 실제로 내리는 것처럼 세 단계로 걷는다.
- *  1) 엘리베이터 안쪽에서 정면으로 한 걸음씩 앞으로 나선다 (작게 시작해서 점점 커진다)
- *  2) 문턱을 넘어 바닥으로 내려서며 오른쪽으로 몸을 돌린다 (정면 → 옆모습)
- *  3) 오른쪽으로 걸어서 떠난다
- * 걸을 때마다 몸이 뒤뚱뒤뚱 흔들리고 통통 튄다. [STREAM_STOP_S] 이후에는 새로 내리는 푸앙이가 없어서 하나둘 사라진다.
+ * 짝수층 엘리베이터에서 한 명씩 내리는 푸앙이들 (ch4 그림처럼). 문이 한 번 열리면:
+ *  0) 안에서 [EXITERS] 순서대로 사선 한 줄로 서 있다. 앞 푸앙이가 내리면 한 칸씩 당겨 선다
+ *  1) 맨 앞이 되어 자기 차례가 오면 문턱을 내려선다 (앞으로 나오니까 살짝 커진다)
+ *  2) 뒤뚱뒤뚱 걸어서 화면 오른쪽 밖으로 나간다 (투명해지지 않고 화면 밖으로 걸어 나간다)
+ * 서 있을 때는 ele2/ele4, 움직일 때는 ele1/ele3을 한 걸음마다 번갈아 그린다.
+ * [layer]: INSIDE = 아직 안에 있는 푸앙이(문 뒤), THRESHOLD = 문턱을 내려서는 중(줄 선 푸앙이보다 뒤), FLOOR = 바닥에 내려선 푸앙이
  */
-private fun DrawScope.drawExitingPuangs(front: ImageBitmap, side: ImageBitmap, seconds: Float) {
-    for (i in 0 until STREAM_COUNT) {
-        val t = seconds - i * STREAM_GAP_S
-        if (t < 0f) continue
-        val cycle = (t / STREAM_PERIOD_S).toInt()
-        val startS = cycle * STREAM_PERIOD_S + i * STREAM_GAP_S
-        if (startS > STREAM_STOP_S) continue                                   // 더 이상 새로 내리지 않는다
-        val p = (t % STREAM_PERIOD_S) / STREAM_PERIOD_S
-        val jx = (((cycle * 37 + i * 11) % 5) - 2) * 22f                       // 나올 때마다 조금씩 다른 자리
-
-        val x: Float
-        val feet: Float
-        val s: Float
-        val frontA: Float
-        val sideA: Float
-        var alpha = 1f
-        when {
-            p < 0.22f -> {                                                      // 1) 안쪽에서 정면으로 나선다
-                val q = p / 0.22f
-                x = STREAM_X0 + jx
-                feet = lerpF(610f, 655f, q)
-                s = lerpF(0.62f, 0.85f, q)
-                frontA = 1f
-                sideA = 0f
-                alpha = (q * 4f).coerceIn(0f, 1f)
+private fun DrawScope.drawExitingPuangs(imgs: EleImages, seconds: Float, layer: ExitLayer) {
+    val local = seconds
+    run {
+        // 안쪽(뒤) 푸앙이부터 그려서 앞 푸앙이가 앞에 오게 한다
+        for (n in EXITERS.indices.reversed()) {
+            val ex = EXITERS[n]
+            val t = local - ex.delayS
+            var x: Float
+            var feet: Float
+            var s: Float
+            var moving = true
+            if (t < 0f) {                                            // 0) 안에서 줄 서 있다
+                if (layer != ExitLayer.INSIDE) continue
+                // 앞 푸앙이가 한 명 내릴 때마다 한 칸 당겨 선다
+                var slot = n.toFloat()
+                for (j in 0 until n) {
+                    val q = ((local - EXITERS[j].delayS - ADVANCE_DELAY_S) / ADVANCE_S).coerceIn(0f, 1f)
+                    slot -= q * q * (3f - 2f * q)
+                }
+                val p = insideSlot(slot)
+                x = p.first; feet = p.second; s = p.third
+                moving = abs(slot - slot.roundToInt()) > 0.02f
+            } else if (t < EXIT_STEP_S) {                            // 1) 문턱을 내려선다
+                if (layer != ExitLayer.THRESHOLD) continue
+                val q = t / EXIT_STEP_S
+                val e = q * q * (3f - 2f * q)
+                val p = INSIDE_SLOTS[0]
+                x = lerpF(p.first, EXIT_DOWN_X, e)
+                feet = lerpF(p.second, ex.laneFeet, e)
+                s = lerpF(p.third, 1f, e)
+            } else {                                                 // 2) 오른쪽으로 걸어간다
+                if (layer != ExitLayer.FLOOR) continue
+                x = EXIT_DOWN_X + EXIT_SPEED * (t - EXIT_STEP_S)
+                feet = ex.laneFeet
+                s = 1f
             }
-            p < 0.40f -> {                                                      // 2) 문턱을 넘어 내려서며 몸을 돌린다
-                val q = (p - 0.22f) / 0.18f
-                x = STREAM_X0 + jx + 30f * q
-                feet = lerpF(655f, 695f, q)
-                s = lerpF(0.85f, 1.0f, q)
-                sideA = ((q - 0.4f) / 0.6f).coerceIn(0f, 1f)
-                frontA = 1f - sideA
-            }
-            else -> {                                                           // 3) 오른쪽으로 걸어서 떠난다
-                val q = (p - 0.40f) / 0.60f
-                x = STREAM_X0 + jx + 30f + 560f * q
-                feet = lerpF(695f, 722f, q)
-                s = lerpF(1.0f, 1.12f, q)
-                frontA = 0f
-                sideA = 1f
-                alpha = ((1f - q) * 6f).coerceIn(0f, 1f)
-            }
-        }
-        val h = STREAM_H * s
-        val step = sin(seconds * 10f + i * 1.3f)
-        val sway = if (frontA > 0.5f) 6.5f else 5f
-        val hop = abs(step) * 8f * s
-
-        // 바닥에 내려선 뒤에는 발 밑에 그림자
-        if (feet > 662f) {
-            val sw = h * 0.56f * (1f - 0.08f * (hop / 8f))
-            drawOval(Color(0x2E4A2E14).copy(alpha = 0.18f * alpha), Offset(x - sw / 2f, feet - 8f), Size(sw, 15f))
-        }
-        fun drawOne(bmp: ImageBitmap, srcW: Float, srcH: Float, a: Float) {
-            if (a <= 0.01f) return
+            // 그림 고르기: 서 있으면 ele2/ele4(푸앙이마다 번갈아), 움직이면 ele1/ele3을 한 걸음마다 번갈아
+            val walkIdx = ((seconds / WALK_STEP_S).toInt() + n) % 2
+            val spr = if (moving) ELE_WALK[walkIdx] else ELE_STAND[n % 2]
+            val img = if (moving) imgs.walk[walkIdx] else imgs.stand[n % 2]
+            val srcW = spr.r - spr.l
+            val srcH = spr.b - spr.t
+            val h = EXIT_H * s
             val w = h * srcW / srcH
+            if (x - w / 2f > E_W + 20f) continue                     // 화면 밖으로 다 나갔다
+
+            // 걸을 때는 한 걸음마다 통통 뛰며 좌우로 뒤뚱이고, 서 있을 때는 숨 쉬듯 살짝 들썩인다
+            val step = sin(seconds * PI.toFloat() / WALK_STEP_S + n * 1.3f)
+            val hop = if (moving) abs(step) * 5f else abs(sin(seconds * 2.4f + n)) * 2f
+            val sway = if (moving) step * 3f else 0f
+            if (layer == ExitLayer.FLOOR) {
+                val sw = w * 0.8f * (1f - 0.1f * (hop / 5f))
+                drawOval(Color(0x2E4A2E14), Offset(x - sw / 2f, feet - 8f), Size(sw, 15f))
+            }
             translate(x - w / 2f, feet - h - hop) {
-                rotate(step * sway, Offset(w / 2f, h)) {                       // 뒤뚱뒤뚱
-                    scale(w / srcW, h / srcH, pivot = Offset.Zero) { drawImage(bmp, alpha = a * alpha) }
+                rotate(sway, Offset(w / 2f, h)) {
+                    drawImage(
+                        img,
+                        srcOffset = IntOffset(spr.l, spr.t),
+                        srcSize = IntSize(srcW, srcH),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+                    )
                 }
             }
         }
-        drawOne(front, FRONT_SRC_W, FRONT_SRC_H, frontA)
-        drawOne(side, PUANG_SRC_W, PUANG_SRC_H, sideA)
     }
 }
 

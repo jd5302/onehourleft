@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,10 +64,6 @@ fun ChapterClearScreen(
             colors = BLUE, font = FontFamily.Serif, weight = FontWeight.Black)
         FrameText(title, u, v, top = 112f, size = 44f, tracking = 5f, em = 0.72f,
             colors = BLUE, font = FontFamily.Serif, weight = FontWeight.Bold)
-        // 아래로 비치는 반사
-        FrameText(title, u, v, top = 145f, size = 44f, tracking = 5f, em = 0.72f,
-            colors = BLUE.map { it.copy(alpha = 0.3f) }, font = FontFamily.Serif, weight = FontWeight.Bold,
-            mirror = true)
         FrameButton("LET’s GO", u, v, top = 262f, width = 185f, height = 50f, onClick = onGo)
     }
 }
@@ -120,7 +115,6 @@ private fun BoxScope.FrameText(
     weight: FontWeight,
     dx: Float = 0f,
     em: Float = 0.7f,
-    mirror: Boolean = false,
 ) {
     val fit = minOf(1f, FIT_W / (text.length * size * (em + tracking / size)))
     Box(Modifier.fillMaxWidth().offset(y = top * v), contentAlignment = Alignment.TopCenter) {
@@ -128,9 +122,7 @@ private fun BoxScope.FrameText(
             text = text,
             softWrap = false,
             textAlign = TextAlign.Center,
-            modifier = Modifier
-                .offset(x = dx * u)
-                .graphicsLayer { if (mirror) scaleY = -1f },
+            modifier = Modifier.offset(x = dx * u),
             style = TextStyle(
                 brush = Brush.linearGradient(colors),
                 fontFamily = font,

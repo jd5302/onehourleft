@@ -2,6 +2,7 @@ package com.example.onehourleft
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.util.Log
 import androidx.annotation.RawRes
 
@@ -14,6 +15,7 @@ object SfxPlayer {
     private var appContext: Context? = null
     private val active = mutableListOf<MediaPlayer>()
     private val pausedByApp = mutableListOf<MediaPlayer>()
+    private val boosters = mutableMapOf<MediaPlayer, LoudnessEnhancer>() // 증폭 중인 소리
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -23,7 +25,7 @@ object SfxPlayer {
      * 소리를 미리 불러만 두고 재생은 나중에 한다. 버튼을 누르는 순간 바로 소리를 내야 할 때 쓴다.
      * 쓰지 않고 장면이 끝나면 [Prepared.releaseIfUnused]로 정리한다.
      */
-    fun prepare(@RawRes resId: Int, loop: Boolean = false, volume: Float = 1f): Prepared {
+    fun prepare(@RawRes resId: Int, loop: Boolean = false, volume: Float = 1f, boostDb: Float = 0f): Prepared {
         val ctx = appContext ?: return Prepared(null)
         val p = MediaPlayer.create(ctx, resId)
         if (p == null) {
@@ -32,6 +34,17 @@ object SfxPlayer {
         }
         p.isLooping = loop
         p.setVolume(volume, volume)
+        // 볼륨(최대 1.0)보다 더 키워야 하는 소리는 소리 자체를 증폭한다 ([boostDb] 데시벨만큼)
+        if (boostDb > 0f) {
+            try {
+                boosters[p] = LoudnessEnhancer(p.audioSessionId).apply {
+                    setTargetGain((boostDb * 100f).toInt()) // 단위: 밀리벨
+                    enabled = true
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "소리 증폭 실패: ${e.message}")
+            }
+        }
         p.setOnCompletionListener { discard(it) }
         p.setOnErrorListener { mp, what, extra ->
             Log.e(TAG, "재생 오류 what=$what extra=$extra")
@@ -46,8 +59,8 @@ object SfxPlayer {
      * [resId] 소리를 처음부터 재생한다. [loop]가 true면 [stopAll]로 멈출 때까지 계속 반복한다
      * (영상 장면이 끝날 때 VideoCutscene이 멈춰 준다).
      */
-    fun play(@RawRes resId: Int, loop: Boolean = false, volume: Float = 1f): Prepared =
-        prepare(resId, loop, volume).also { it.start() }
+    fun play(@RawRes resId: Int, loop: Boolean = false, volume: Float = 1f, boostDb: Float = 0f): Prepared =
+        prepare(resId, loop, volume, boostDb).also { it.start() }
 
     /** [prepare]로 불러 둔 소리 하나. */
     class Prepared internal constructor(private val player: MediaPlayer?) {
@@ -98,6 +111,7 @@ object SfxPlayer {
     private fun discard(p: MediaPlayer) {
         active.remove(p)
         pausedByApp.remove(p)
+        boosters.remove(p)?.let { try { it.release() } catch (_: Exception) { } }
         try { p.release() } catch (_: Exception) { }
     }
 

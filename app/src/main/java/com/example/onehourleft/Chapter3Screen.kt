@@ -98,6 +98,7 @@ private const val DING_SHOW_S = 1.1f   // "DING DONG!" 이 보이는 시간
 private const val DING_FADE_S = 0.4f   // 그 뒤 사라지는 시간
 
 private const val CH3_LIMIT_MS = 10_000L // 챕터 3은 제한시간이 10초 (다른 챕터는 15초)
+private const val AFTER_PRESS_MS = 4_000L // 벨을 누른 뒤 이만큼 지나면 다음 화면으로 넘어간다
 
 private const val MSG_MISSED = "The bus drove right past our stop."
 
@@ -149,8 +150,14 @@ private fun BusBellScene(onFinished: (success: Boolean, reactionMs: Long) -> Uni
     // 소리: 시작하면 버스 안내방송(ch3_announce, 챕터 길이 10초에 맞춰 잘라 둠)이 나오고, 벨을 누르는 순간 ch3_bell이 난다.
     // 벨 소리는 누르는 순간 바로 나도록 미리 불러 둔다. 배경음악은 챕터 3에서도 그대로 유지된다.
     val bellSound = remember { SfxPlayer.prepare(R.raw.ch3_bell) }
-    LaunchedEffect(Unit) { SfxPlayer.play(R.raw.ch3_announce) }
-    DisposableEffect(Unit) { onDispose { bellSound.releaseIfUnused() } } // 안 눌렀으면 정리, 눌렀으면 끝까지 울리도록 둔다
+    val announce = remember { SfxPlayer.prepare(R.raw.ch3_announce) }
+    LaunchedEffect(Unit) { announce.start() }
+    DisposableEffect(Unit) {
+        onDispose {
+            bellSound.releaseIfUnused() // 안 눌렀으면 정리, 눌렀으면 끝까지 울리도록 둔다
+            announce.stop()             // 벨을 눌러 일찍 넘어가도 안내방송이 다음 화면까지 이어지지 않게
+        }
+    }
 
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
@@ -158,8 +165,13 @@ private fun BusBellScene(onFinished: (success: Boolean, reactionMs: Long) -> Uni
             val now = withFrameNanos { it }
             elapsedMs += (now - last) / 1_000_000L
             last = now
-            if (elapsedMs >= CH3_LIMIT_MS) {
-                finish(pressedAt >= 0, if (pressedAt >= 0) pressedAt else CH3_LIMIT_MS)
+            // 벨을 눌렀으면 누른 뒤 4초가 지나면 바로 다음으로 넘어간다 (제한시간을 다 기다리지 않는다)
+            if (pressedAt >= 0 && elapsedMs >= pressedAt + AFTER_PRESS_MS) {
+                finish(true, pressedAt)
+                break
+            }
+            if (pressedAt < 0 && elapsedMs >= CH3_LIMIT_MS) {
+                finish(false, CH3_LIMIT_MS)
                 break
             }
         }
@@ -298,11 +310,14 @@ private fun BusBellScene(onFinished: (success: Boolean, reactionMs: Long) -> Uni
             )
         }
 
-        // 10초가 다 되어 가면 화면이 하얘진다 (이때 성공/실패가 가려진다)
+        // 화면이 하얘지며 넘어간다: 벨을 눌렀으면 누른 뒤 4초가 다 되어 갈 때, 안 눌렀으면 10초가 다 되어 갈 때
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = whiteAlpha(elapsedMs, CH3_LIMIT_MS) }
+                .graphicsLayer {
+                    val endMs = if (pressedAt >= 0) pressedAt + AFTER_PRESS_MS else CH3_LIMIT_MS
+                    alpha = whiteAlpha(elapsedMs, endMs)
+                }
                 .background(Color.White),
         )
     }

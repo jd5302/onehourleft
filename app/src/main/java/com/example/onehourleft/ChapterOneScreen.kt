@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -202,15 +203,25 @@ fun ChapterOneScreen(
                     // PHONE_SPOT 쪽을 기준점으로 확대한 것과 같은 효과를 내는 이동량
                     val tx = (0.5f - PHONE_SPOT_X) * size.width * (s - 1f) + size.width * 0.012f * shake
                     val ty = (0.5f - PHONE_SPOT_Y) * size.height * (s - 1f)
-                    val maxTx = (halfW * s - needW).coerceAtLeast(0f)
-                    val maxTy = (halfH * s - needH).coerceAtLeast(0f)
+                    val slackW = (halfW * s - needW).coerceAtLeast(0f)
+                    val slackH = (halfH * s - needH).coerceAtLeast(0f)
+
+                    // 이미지가 회전해 있으므로, 이동량을 이미지 기준 좌표(회전 반대 방향)로 바꿔서 여유분과 비교한다.
+                    // (화면 가로/세로로 따로 자르면 회전한 이미지의 모서리가 화면 안으로 들어와 검은 귀퉁이가 보인다)
+                    val cosR = cos(rad).toFloat()
+                    val sinR = sin(rad).toFloat()
+                    val localX = tx * cosR + ty * sinR
+                    val localY = -tx * sinR + ty * cosR
+                    var k = 1f
+                    if (abs(localX) > slackW) k = minOf(k, slackW / abs(localX))
+                    if (abs(localY) > slackH) k = minOf(k, slackH / abs(localY))
 
                     transformOrigin = TransformOrigin.Center
                     scaleX = s
                     scaleY = s
                     rotationZ = rot
-                    translationX = tx.coerceIn(-maxTx, maxTx)
-                    translationY = ty.coerceIn(-maxTy, maxTy)
+                    translationX = tx * k
+                    translationY = ty * k
                 },
         )
 
@@ -224,13 +235,19 @@ fun ChapterOneScreen(
         // 손에 든 폰: 오른쪽 아래에서 손이 폰을 들어 올려 눈앞에 보여 준다 (화면의 시각은 6:00)
         val pv = phone.value
         if (pv > 0f) {
+            val phonePainter = painterResource(if (wokeAgain) R.drawable.phone_8_oclock else R.drawable.phone_hand)
+            // 높이만 정하면 너비가 원본 픽셀 크기로 정해져서, 화면이 원본보다 큰 기기(패드)에서는 그림이 커지지 않고
+            // 가운데에 떠서 손 아래가 잘려 보인다. 그래서 너비도 그림 비율대로 정하고 아래쪽에 붙인다.
+            val phoneRatio = phonePainter.intrinsicSize.let { it.width / it.height }
             Image(
-                painter = painterResource(if (wokeAgain) R.drawable.phone_8_oclock else R.drawable.phone_hand),
+                painter = phonePainter,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
+                alignment = Alignment.BottomCenter,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .height(h * 1.0f)
+                    .width(h * phoneRatio)
                     .graphicsLayer {
                         // 아래에서 위로 올라오며 살짝 커지고 기울기가 바로잡힌다
                         translationY = size.height * 0.55f * (1f - pv) - size.height * 0.04f * decay

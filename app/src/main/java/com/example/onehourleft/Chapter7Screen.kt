@@ -67,7 +67,8 @@ private const val GAZE_SPAN_MS = 120_000L // 교수님 시선 일정을 짜 두�
 private const val WAKE_FROM = 0.15f        // 졸음이 이만큼은 돼야 깨워진다 (너무 일찍 건드리면 "응?" 하고 만다)
 private const val SLEEPY_AT = 0.30f        // 이때부터 졸고 있다고 본다 (z z z가 보이고, 깨우기까지 걸린 시간을 재기 시작)
 private const val CAUGHT_AT = 0.50f        // 교수님이 볼 때 졸음이 이 이상이면 들킨다
-private const val JOLT_MS = 320L           // 깨어나며 움찔하는 시간
+private const val JOLT_MS = 450L           // 깨어나며 움찔하는 시간
+private const val WAKE_FX_MS = 800L        // 깨어날 때 효과(효과선 + 느낌표)가 보이는 시간
 private const val CAUGHT_HOLD_MS = 1_700L  // 들킨 뒤 호통 장면을 보여 주는 시간
 private const val MSG_CAUGHT = "The professor caught a sleeping Puang."
 private const val HINT = "Wake sleeping Puangs before the professor turns around!"
@@ -396,7 +397,7 @@ private fun DrawScope.drawSeat(
     var sx = 1f
     val jolt = (1f - sinceWake.toFloat() / JOLT_MS).coerceIn(0f, 1f)    // 깨어나며 움찔: 머리가 번쩍 들린다
     if (jolt > 0f) {
-        sway = 0f; sy = 1f + 0.06f * jolt; sx = 1f + 0.04f * jolt; drop = -s.w * 0.02f * jolt
+        sway = 0f; sy = 1f + 0.08f * jolt; sx = 1f + 0.05f * jolt; drop = -s.w * 0.05f * jolt
     }
     val grumpy = (1f - sinceGrumpy.toFloat() / 450f).coerceIn(0f, 1f)   // 잘못 건드리면 고개를 갸웃한다
     if (grumpy > 0f) sway += 8f * sin(grumpy * 20f) * grumpy
@@ -419,6 +420,30 @@ private fun DrawScope.drawSeat(
     }
 
     val headTop = top + s.w * 0.02f
+
+    // 깨어나는 순간: 머리 둘레로 놀람 효과선이 퍼지고, 머리 위에 노란 "!"가 톡 튀어나온다
+    if (sinceWake in 0L until WAKE_FX_MS) {
+        val p = sinceWake.toFloat() / WAKE_FX_MS
+        val fade = 1f - smooth((p - 0.55f) / 0.45f)
+        val hc = Offset(s.cx, top + s.w * 0.37f)                          // 머리 가운데
+        val r0 = s.w * (0.36f + 0.16f * smooth(p / 0.5f))                 // 효과선이 머리에서 바깥으로 퍼진다
+        val len = s.w * 0.14f * (1f - 0.4f * p)
+        for (n in 0 until 8) {
+            val ang = (-90f + (n - 3.5f) * 26f) * PI.toFloat() / 180f     // 머리 위쪽 반원에 부채꼴로
+            val dx = kotlin.math.cos(ang); val dy = kotlin.math.sin(ang)
+            drawLine(
+                Color(0xFFFFE066).copy(alpha = fade),
+                Offset(hc.x + dx * r0, hc.y + dy * r0),
+                Offset(hc.x + dx * (r0 + len), hc.y + dy * (r0 + len)),
+                strokeWidth = s.w * 0.035f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+        }
+        val pop = if (p < 0.2f) 0.6f + 0.8f * (p / 0.2f) else 1.4f - 0.4f * smooth((p - 0.2f) / 0.2f) // 톡 커졌다 자리를 잡는다
+        drawLabel("!", s.cx + s.w * 0.26f, headTop - s.w * 0.02f, s.w * 0.36f * pop,
+            Color(0xFFFFD400).copy(alpha = fade), shadow = Color(0xFF7A4B00).copy(alpha = fade))
+    }
+
     // z z z: 졸리면 머리 위로 하나씩 떠올랐다 사라진다
     if (d >= SLEEPY_AT) {
         val on = smooth((d - SLEEPY_AT) / 0.2f)

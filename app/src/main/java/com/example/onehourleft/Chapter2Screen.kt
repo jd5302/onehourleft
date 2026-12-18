@@ -53,9 +53,13 @@ import kotlin.math.sin
 //  2) 기다리기: 끼어들지 않고 줄 맨 뒤에서 기다리면, 뒷문(가운데 문)이 열려 푸앙이 한 마리가 내리고 나 혼자 뒷문으로 탄다. (성공)
 //  3) 줄 중간에 어중간하게 서 있으면 앞문이 열려 푸앙이들만 타고 버스가 가득 차 실패한다.
 // 성공하면 화면이 하얘졌다가 푸앙이로 가득 찬 버스가 나오고, 버스가 오른쪽으로 출발한다.
-// 끼어들면 내가 밀친 푸앙이는 깜짝 놀란 표정(surprise_puang), 나머지 푸앙이들은 당황한 표정(embrassed_puang)이 된다.
+// 끼어들면 내가 밀친 푸앙이는 깜짝 놀란 표정, 나머지 푸앙이들은 당황한 표정(embrassed_puang)이 된다.
+//  - 놀란 표정: 재킷 입은 푸앙이 = sur4, 책 든 푸앙이 = sur3, 나머지 = surprise_puang
+// 장면 구성은 ch_2_2(버스 없이 줄 선 정류장) → ch_2_1(버스 앞에 줄 선 모습)을 따라, 빈 거리(ch2_background) 위에
+// 푸앙이(ch5n_puang_*)와 버스(bus_2_bus)를 하나씩 따로 그린다. 버스가 들어오면 푸앙이들이 뒤뚱거리며 ch_2_1의 자리로 줄을 좁힌다.
 
-// 배경 no_bus_street.png(1672×941) 안의 좌표는 모두 이 이미지 픽셀 단위이고,
+// 좌표는 모두 1672×941 기준 픽셀 단위다 (예전 배경 no_bus_street.png 크기. 지금 배경 ch2_background.png(2688×1512)도
+// 같은 16:9 비율이고 도로/보도 위치가 같아서, 화면에 꽉 채워 늘이면 이 좌표가 그대로 맞는다).
 // 화면(Figma 프레임 824×412)에는 이미지를 화면에 꽉 채워 늘이는 것과 같은 비율로 환산한다.
 private const val IMG_W = 1672f
 private const val IMG_H = 941f
@@ -64,31 +68,45 @@ private const val FRAME_H = 412f
 private const val FX = FRAME_W / IMG_W
 private const val FY = FRAME_H / IMG_H
 
-/** 줄 선 푸앙이 8마리의 머리 중심 x (왼쪽 = 줄 맨 뒤, 오른쪽 = 맨 앞) */
+/** 버스가 선 뒤 줄 선 푸앙이 8마리의 머리 중심 x (ch_2_1의 자리. 왼쪽 = 줄 맨 뒤, 오른쪽 = 맨 앞) */
 private val DRAGON_HEAD_X = listOf(658f, 768f, 874f, 982f, 1090f, 1200f, 1314f, 1433f)
+/** 버스가 오기 전, 정류장에 띄엄띄엄 서 있는 자리 (ch_2_2처럼 줄이 길게 늘어져 있다) */
+private val START_HEAD_X = listOf(500f, 640f, 780f, 915f, 1045f, 1175f, 1305f, 1440f)
 private const val FEET_Y = 800f // 푸앙이들의 발 끝 (이미지 y)
 
-private const val DOOR_X = 1280f      // 버스 앞문 중심
+// 버스가 들어오는 동안 푸앙이들이 뒤뚱거리며 ch_2_1의 자리로 줄을 좁힌다 (앞쪽 푸앙이부터 차례로)
+private const val SHUFFLE_FROM_MS = 2000L
+private const val SHUFFLE_STAGGER_MS = 70L
+private const val SHUFFLE_MS = 1300L
+
+private const val DOOR_X = 1278f      // 버스 앞문 중심
 private const val REAR_DOOR_X = 611f // 버스 뒷문(가운데 문) 중심
-private const val DOOR_BOTTOM_Y = 712f // 문 아래쪽 (내린 푸앙이가 여기서 땅으로 내려선다)
+private const val DOOR_BOTTOM_Y = 715f // 문 아래쪽 (내린 푸앙이가 여기서 땅으로 내려선다)
 
 /** 문 영역 (이미지 px): 열릴 때 안쪽을 어둡고 따뜻하게 채우고, 두 짝이 양쪽 가장자리로 접힌다 */
 private class DoorRect(val l: Int, val t: Int, val r: Int, val b: Int)
-private val FRONT_DOOR = DoorRect(1203, 405, 1357, 704)
-private val REAR_DOOR = DoorRect(534, 402, 688, 704)
+// bus_2_bus.png 안의 문틀(앞문 x 1181~1351, 뒷문 x 513~686, y 104~442)을 버스 자리(BUS2_X, BUS2_Y)만큼 옮긴 값
+private val FRONT_DOOR = DoorRect(1193, 379, 1363, 717)
+private val REAR_DOOR = DoorRect(525, 379, 698, 717)
+// 문이 열릴 때 접히는 문짝은 bus_1_bus.png의 문을 잘라 쓴다. (bus_2_bus의 문 유리에는 안에 탄 푸앙이들이 비쳐서,
+// 그대로 반씩 잘라 접으면 푸앙이가 쪼개져 보인다. bus_1_bus의 문 유리는 푸앙이 없이 단색으로 칠해 두었다)
+// bus_1_bus.png 안의 문틀 영역 (그림 px): 앞문 x 1193~1363, 뒷문 x 524~697, y 105~443
+private val FRONT_DOOR_SRC = DoorRect(1193, 105, 1363, 443)
+private val REAR_DOOR_SRC = DoorRect(524, 105, 697, 443)
 
 private const val BUS_CAPACITY = 4    // 버스에 탈 수 있는 인원
 private const val PLAYER_MAX_RANK = 4 // 줄 앞에서 이 순번 안이면 같이 탄다 (정원과 같다)
 
 // 플레이어 (이미지 픽셀 기준 x, 화면 기준 크기)
-private const val PLAYER_START_X = 470f
+private const val PLAYER_START_X = 360f // 버스 오기 전 줄 맨 뒤 푸앙이(500)보다 뒤
 private const val PLAYER_MIN_X = 250f
 private const val PLAYER_MAX_X = 1560f
 private const val PLAYER_SPEED = 400f // 이미지 px/초
 private const val PLAYER_W = 70f      // 프레임 단위
 private const val PLAYER_H = 125f
-private const val PLAYER_FEET_Y = 806f * FY // 푸앙이들(800)보다 아주 조금 앞
+private const val PLAYER_FEET_Y = 820f * FY // 푸앙이들(800)보다 조금 앞 (예전 806에서 아래로 내림)
 private const val WALK_HZ = 2.2f
+private const val BUMP_MS = 450L // 푸앙이와 부딪혔을 때 놀란 그림(sur_male / sur_female)을 보여 주는 시간
 private const val WALK_BOB = 2.5f
 
 // 타임라인 (ms): 플레이 → 문 열림 → 차례로 탑승 → 문 닫힘 → 잠깐 머문 뒤 결과
@@ -96,12 +114,8 @@ private const val WALK_BOB = 2.5f
 private const val WAIT_MS = 1200L
 private const val ARRIVE_MS = 2600L
 private const val INTRO_MS = WAIT_MS + ARRIVE_MS
-private const val PLAY_MS = INTRO_MS + TIME_LIMIT_MS // 이 시각부터 움직일 수 없고 문이 열린다
-// bus_1_bus.png(사람들이 탄 버스만 오려 낸 그림)가 놓이는 자리 (이미지 px)
-private const val BUS1_X = 0f
-private const val BUS1_Y = 286f
-private const val BUS1_W = 1446f
-private const val BUS1_H = 486f
+private const val CH2_LIMIT_MS = 10_000L // 챕터 2만 제한시간 10초 (다른 챕터는 공통 TIME_LIMIT_MS = 15초)
+private const val PLAY_MS = INTRO_MS + CH2_LIMIT_MS // 이 시각부터 움직일 수 없고 문이 열린다
 private const val DOOR_OPEN_MS = 700L
 private const val BOARD_STEP_MS = 650L // 한 명 타고 다음 사람이 타기까지
 private const val BOARD_WALK_MS = 600L // 문까지 걸어가 들어가는 시간
@@ -118,9 +132,10 @@ private const val FULL_BUS_HOLD_MS = 700L
 private const val DEPART_MS = 1800L
 private const val DEPART_END_HOLD_MS = 300L
 private const val DEPART_DISTANCE = 1700f // 출발할 때 버스가 오른쪽으로 가는 거리 (이미지 px, 화면 밖으로 나갈 만큼)
-// bus_2_bus.png(버스만 오려 낸 그림)가 no_bus_street.png(버스가 빠진 거리) 위에서 놓이는 자리 (이미지 px)
+// bus_2_bus.png(버스만 오려 낸 그림)가 배경(ch2_background) 위에서 놓이는 자리 (이미지 px).
+// 들어오는 버스와 성공 뒤 출발하는 버스 모두 이 그림을 쓴다.
 private const val BUS2_X = 12f
-private const val BUS2_Y = 287f
+private const val BUS2_Y = 275f
 private const val BUS2_W = 1437f
 private const val BUS2_H = 485f
 
@@ -167,16 +182,50 @@ private enum class Mood { NORMAL, SURPRISED, EMBARRASSED }
  */
 private class Look(val res: Int, val w: Float, val h: Float, val anchorX: Float, val feetY: Float, val scale: Float)
 
-private val NORMAL_LOOK = Look(R.drawable.puang, 109f, 237f, 52f, 237f, 1f)
+// ch5n_puang_*: 210×362, 몸(뿔 끝 y 26 ~ 발 끝 y 336) 310px → ch_2_1 속 푸앙이 키(약 237px)로 맞춘다
+private const val CH5N_SCALE = 237f / 310f
+private fun ch5nLook(res: Int) = Look(res, 210f, 362f, 112f, 336f, CH5N_SCALE)
+private val WALKING_LOOK = ch5nLook(R.drawable.ch5n_puang_walking)
 // surprise_puang: 몸(뿔 끝~발 끝) 높이 약 943px → 237px로 맞춘다
 private val SURPRISED_LOOK = Look(R.drawable.surprise_puang, 1196f, 1315f, 580f, 1243f, 237f / 943f)
+// sur3(책 든 푸앙이): 머리 폭 약 450px → 약 120px, 머리 중심 x 805, 발 끝 y 905
+private val SURPRISED_BOOK_LOOK = Look(R.drawable.sur3, 1672f, 941f, 805f, 905f, 0.27f)
+// sur4(재킷 입은 푸앙이): 머리 폭 약 430px → 약 120px, 머리 중심 x 575, 발 끝 y 900
+private val SURPRISED_JACKET_LOOK = Look(R.drawable.sur4, 1536f, 1024f, 575f, 900f, 0.28f)
 // embrassed_puang: 몸(뿔 끝~발 끝) 높이 약 1352px → 237px로 맞춘다
 private val EMBARRASSED_LOOK = Look(R.drawable.embrassed_puang, 1024f, 1536f, 490f, 1475f, 237f / 1352f)
 
-private fun lookOf(mood: Mood) = when (mood) {
-    Mood.NORMAL -> NORMAL_LOOK
-    Mood.SURPRISED -> SURPRISED_LOOK
+/** 줄 선 푸앙이 종류 (ch_2_1의 줄 순서. 0 = 줄 맨 뒤) */
+private enum class Kind(val normal: Look, val surprised: Look) {
+    BACKPACK(ch5nLook(R.drawable.ch5n_puang_backpack), SURPRISED_LOOK),
+    WALKING(WALKING_LOOK, SURPRISED_LOOK),
+    GLASSES(ch5nLook(R.drawable.ch5n_puang_glasses), SURPRISED_LOOK),
+    BOOK(ch5nLook(R.drawable.ch5n_puang_reading), SURPRISED_BOOK_LOOK),
+    JACKET(ch5nLook(R.drawable.ch5n_puang_jacket), SURPRISED_JACKET_LOOK),
+}
+
+private val QUEUE_KINDS = listOf(
+    Kind.BACKPACK, Kind.WALKING, Kind.GLASSES, Kind.BOOK,
+    Kind.WALKING, Kind.JACKET, Kind.WALKING, Kind.WALKING,
+)
+
+private fun lookOf(index: Int, mood: Mood) = when (mood) {
+    Mood.NORMAL -> QUEUE_KINDS[index].normal
+    Mood.SURPRISED -> QUEUE_KINDS[index].surprised
     Mood.EMBARRASSED -> EMBARRASSED_LOOK
+}
+
+/** [index]번 푸앙이가 줄을 좁히는 진행도 0~1 (버스가 들어오는 동안, 앞쪽 푸앙이부터) */
+private fun shuffleProgress(index: Int, elapsedMs: Long): Float {
+    val start = SHUFFLE_FROM_MS + (DRAGON_HEAD_X.size - 1 - index) * SHUFFLE_STAGGER_MS
+    return ((elapsedMs - start).toFloat() / SHUFFLE_MS).coerceIn(0f, 1f)
+}
+
+/** [index]번 푸앙이의 줄 서 있는 머리 x (줄을 좁히는 중이면 그 사이) */
+private fun queueX(index: Int, elapsedMs: Long): Float {
+    val p = shuffleProgress(index, elapsedMs)
+    val e = p * p * (3f - 2f * p) // 천천히 출발해서 천천히 선다
+    return lerp(START_HEAD_X[index], DRAGON_HEAD_X[index], e)
 }
 
 // ───────── 탑승 계획 ─────────
@@ -289,6 +338,8 @@ private fun BusQueueScene(
     var facingRight by remember { mutableStateOf(true) }
     var walkPhase by remember { mutableFloatStateOf(0f) }
     var plan by remember { mutableStateOf<BoardingPlan?>(null) }
+    var bumpAt by remember { mutableLongStateOf(-1L) } // 플레이어가 푸앙이와 부딪힌 시각 (잠깐 놀란 그림을 보여 준다)
+    val bumping by remember { derivedStateOf { bumpAt >= 0 && elapsedMs - bumpAt < BUMP_MS } }
     val finish by rememberUpdatedState(onFinished)
 
     val frameCount = sprite.walkFrames.size
@@ -347,7 +398,10 @@ private fun BusQueueScene(
                 if (ahead < PLAYER_MAX_RANK) { if (frontSinceMs < 0) frontSinceMs = elapsedMs } else frontSinceMs = -1L
                 // 푸앙이를 한 마리 지나칠 때마다 쿵 소리: 줄 앞쪽으로 끼어들 때(왼쪽 → 오른쪽)도, 뒤로 빠질 때(오른쪽 → 왼쪽)도 난다
                 val pushedIdx = DRAGON_HEAD_X.indices.lastOrNull { DRAGON_HEAD_X[it] < playerX } ?: -1
-                if (pushedIdx != lastPushIdx) Chapter2Sounds.push() // body_fall_sound와 ch2_push 중 무작위
+                if (pushedIdx != lastPushIdx) {
+                    Chapter2Sounds.push() // body_fall_sound와 ch2_push 중 무작위
+                    bumpAt = elapsedMs    // 플레이어도 잠깐 놀란 모습(sur_male / sur_female)
+                }
                 lastPushIdx = pushedIdx
             } else {
                 if (plan == null) plan = BoardingPlan(playerX) // 여기서부터 직접 움직일 수 없다
@@ -373,10 +427,10 @@ private fun BusQueueScene(
             }
             if (p != null && elapsedMs >= p.endMs) {
                 val reaction = when {
-                    !p.success -> TIME_LIMIT_MS
-                    p.route == Route.REAR -> TIME_LIMIT_MS // 끝까지 기다렸다
+                    !p.success -> CH2_LIMIT_MS
+                    p.route == Route.REAR -> CH2_LIMIT_MS // 끝까지 기다렸다
                     frontSinceMs >= 0 -> frontSinceMs - INTRO_MS
-                    else -> TIME_LIMIT_MS
+                    else -> CH2_LIMIT_MS
                 }
                 finish(p.success, reaction)
                 break
@@ -384,7 +438,7 @@ private fun BusQueueScene(
         }
     }
 
-    val busBitmap = ImageBitmap.imageResource(R.drawable.bus_1_bus)
+    val doorBitmap = ImageBitmap.imageResource(R.drawable.bus_1_bus) // 문짝만 잘라 쓴다 (유리에 푸앙이가 없다)
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val u = maxWidth / FRAME_W
@@ -392,7 +446,7 @@ private fun BusQueueScene(
 
         if (showFull) {
             Image(
-                painter = painterResource(R.drawable.no_bus_street),
+                painter = painterResource(R.drawable.ch2_background),
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize(),
@@ -415,24 +469,24 @@ private fun BusQueueScene(
             )
         } else {
         Image(
-            painter = painterResource(R.drawable.no_bus_street),
+            painter = painterResource(R.drawable.ch2_background),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier.fillMaxSize(),
         )
         // 버스: 처음에는 화면 왼쪽 밖에 있다가 들어와서 천천히 선다
         Image(
-            painter = painterResource(R.drawable.bus_1_bus),
+            painter = painterResource(R.drawable.bus_2_bus),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
                 .offset {
                     IntOffset(
-                        ((BUS1_X + arrivalOffset(elapsedMs)) * FX * u.toPx()).roundToInt(),
-                        (BUS1_Y * FY * v.toPx()).roundToInt(),
+                        ((BUS2_X + arrivalOffset(elapsedMs)) * FX * u.toPx()).roundToInt(),
+                        (BUS2_Y * FY * v.toPx()).roundToInt(),
                     )
                 }
-                .size(BUS1_W * FX * u, BUS1_H * FY * v)
+                .size(BUS2_W * FX * u, BUS2_H * FY * v)
                 .graphicsLayer {
                     // 달리는 동안은 덜컹거리고, 서면서 잦아든다
                     if (elapsedMs in WAIT_MS until INTRO_MS) {
@@ -442,11 +496,11 @@ private fun BusQueueScene(
                 },
         )
 
-        // 버스 문(앞문/뒷문): 열리면 안쪽이 보이고, 두 짝이 양쪽 가장자리로 접힌다 (원본 그림의 문 부분을 잘라 그린다)
+        // 버스 문(앞문/뒷문): 열리면 안쪽이 보이고, 두 짝이 양쪽 가장자리로 접힌다 (bus_1_bus의 문짝을 잘라 그린다)
         Canvas(Modifier.fillMaxSize()) {
             val sx = size.width / IMG_W
             val sy = size.height / IMG_H
-            listOf(FRONT_DOOR, REAR_DOOR).forEachIndexed { idx, d ->
+            listOf(FRONT_DOOR to FRONT_DOOR_SRC, REAR_DOOR to REAR_DOOR_SRC).forEachIndexed { idx, (d, src) ->
                 val q = plan?.doorOpen(elapsedMs, idx) ?: 0f
                 if (q > 0f) {
                     val top = d.t * sy
@@ -459,17 +513,18 @@ private fun BusQueueScene(
                         topLeft = Offset(d.l * sx, top),
                         size = Size((d.r - d.l) * sx, bottom - top),
                     )
-                    val half = (d.r - d.l) / 2
+                    val half = (d.r - d.l) / 2f          // 화면에 그릴 문짝 한 짝의 폭 (이미지 px)
+                    val srcHalf = (src.r - src.l) / 2    // bus_1_bus에서 잘라 올 문짝 한 짝의 폭
+                    val srcH = src.b - src.t
                     val k = 1f - 0.88f * q // 열릴수록 좁아진다
-                    val srcH = d.b - d.t
                     val dstW = (half * sx * k).roundToInt().coerceAtLeast(1)
-                    val dstH = (srcH * sy).roundToInt()
+                    val dstH = (bottom - top).roundToInt()
                     drawImage(
-                        busBitmap, IntOffset(d.l - BUS1_X.toInt(), d.t - BUS1_Y.toInt()), IntSize(half, srcH),
+                        doorBitmap, IntOffset(src.l, src.t), IntSize(srcHalf, srcH),
                         IntOffset((d.l * sx).roundToInt(), top.roundToInt()), IntSize(dstW, dstH),
                     )
                     drawImage(
-                        busBitmap, IntOffset(d.l + half - BUS1_X.toInt(), d.t - BUS1_Y.toInt()), IntSize(half, srcH),
+                        doorBitmap, IntOffset(src.l + srcHalf, src.t), IntSize(srcHalf, srcH),
                         IntOffset((d.r * sx).roundToInt() - dstW, top.roundToInt()), IntSize(dstW, dstH),
                     )
                 }
@@ -484,11 +539,14 @@ private fun BusQueueScene(
         // (뒷문) 버스에서 내리는 푸앙이
         ExitPuang({ plan }, { elapsedMs }, u, v)
 
-        // 플레이어
+        // 플레이어 (푸앙이와 부딪히면 잠깐 놀란 그림으로 바뀌고 움찔한다)
         Image(
-            painter = painterResource(sprite.walkFrames[walkFrame]),
+            painter = painterResource(
+                if (bumping) (if (isBoy) R.drawable.sur_male else R.drawable.sur_female) else sprite.walkFrames[walkFrame],
+            ),
             contentDescription = null,
             contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomCenter, // 화면 비율이 달라도 발이 칸 아래(PLAYER_FEET_Y)에 붙도록
             modifier = Modifier
                 .offset {
                     val pl = plan
@@ -506,6 +564,15 @@ private fun BusQueueScene(
                     val facing = if (p > 0f) pl!!.doorX >= pl.startX(-1) else facingRight
                     scaleX = if (facing) 1f else -1f
                     translationY = -abs(sin(walkPhase)) * WALK_BOB * v.toPx()
+                    if (bumping) {
+                        // 부딪힌 순간 톡 튀었다가 가라앉고, 좌우로 살짝 흔들린다
+                        val b = 1f - (elapsedMs - bumpAt).toFloat() / BUMP_MS
+                        val s = 1f + 0.08f * b
+                        scaleX *= s
+                        scaleY = s
+                        translationX = sin((elapsedMs - bumpAt) / 25f) * 3f * density * b
+                        translationY = -6f * density * b
+                    }
                     applyBoarding(p, v.toPx() * 70f * FY)
                     transformOrigin = TransformOrigin(0.5f, 1f)
                 },
@@ -537,7 +604,7 @@ private fun ExitPuang(
     u: Dp,
     v: Dp,
 ) {
-    val look = NORMAL_LOOK
+    val look = WALKING_LOOK
     Image(
         painter = painterResource(look.res),
         contentDescription = null,
@@ -549,11 +616,11 @@ private fun ExitPuang(
                 val x = REAR_DOOR_X - EXIT_WALK_SPEED * (pl?.exitWalkMs(t) ?: 0L)
                 val feet = lerp(DOOR_BOTTOM_Y, FEET_Y, pl?.exitProgress(t) ?: 0f)
                 IntOffset(
-                    ((x - look.anchorX) * FX * u.toPx()).roundToInt(),
-                    ((feet - look.feetY) * FY * v.toPx()).roundToInt(),
+                    ((x - look.anchorX * look.scale) * FX * u.toPx()).roundToInt(),
+                    ((feet - look.feetY * look.scale) * FY * v.toPx()).roundToInt(),
                 )
             }
-            .size(look.w * FX * u, look.h * FY * v)
+            .size(look.w * look.scale * FX * u, look.h * look.scale * FY * v)
             .graphicsLayer {
                 val pl = plan()
                 val t = elapsed()
@@ -580,8 +647,7 @@ private fun QueuePuang(
     u: Dp,
     v: Dp,
 ) {
-    val look = lookOf(mood)
-    val headX = DRAGON_HEAD_X[index]
+    val look = lookOf(index, mood)
     val shift by animateFloatAsState(if (mood == Mood.SURPRISED) -26f else 0f, label = "pushShift")
     val pop = remember(mood) { Animatable(if (mood == Mood.NORMAL) 1f else 1.25f) } // 표정이 바뀔 때 톡 튄다
     LaunchedEffect(mood) { pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 600f)) }
@@ -594,7 +660,7 @@ private fun QueuePuang(
             .offset {
                 val pl = plan()
                 val p = pl?.progress(index, elapsed()) ?: 0f
-                val x = (if (p > 0f) lerp(pl!!.startX(index), DOOR_X, p) else headX) + shift
+                val x = (if (p > 0f) lerp(pl!!.startX(index), DOOR_X, p) else queueX(index, elapsed())) + shift
                 IntOffset(
                     ((x - look.anchorX * look.scale) * FX * u.toPx()).roundToInt(),
                     ((FEET_Y - look.feetY * look.scale) * FY * v.toPx()).roundToInt(),
@@ -608,6 +674,17 @@ private fun QueuePuang(
                 val s = pop.value
                 scaleX = (if (movingLeft) -1f else 1f) * s
                 scaleY = s
+                // 줄을 좁히는 동안: 옆모습이 없으니 좌우로 뒤뚱거리며(기울기 + 통통) 걸어간다
+                val sp = shuffleProgress(index, elapsed())
+                if (sp > 0f && sp < 1f) {
+                    val phase = (elapsed() - SHUFFLE_FROM_MS) / 1000f * 2f * PI.toFloat() * 2.6f + index
+                    val fade = sin(sp * PI.toFloat()).coerceAtLeast(0f) // 출발/도착할 때는 작게
+                    rotationZ = sin(phase) * 8f * fade
+                    translationY = -abs(sin(phase)) * 7f * density * fade
+                } else {
+                    rotationZ = 0f
+                    translationY = 0f
+                }
                 applyBoarding(p, v.toPx() * 70f * FY)
                 transformOrigin = TransformOrigin(look.anchorX / look.w, look.feetY / look.h) // 발 끝을 기준으로
             },
@@ -636,5 +713,5 @@ private fun arrivalOffset(elapsedMs: Long): Float {
     if (elapsedMs >= INTRO_MS) return 0f
     val p = ((elapsedMs - WAIT_MS).toFloat() / ARRIVE_MS).coerceIn(0f, 1f)
     val e = 1f - (1f - p) * (1f - p) * (1f - p)
-    return -(BUS1_X + BUS1_W + 40f) * (1f - e)
+    return -(BUS2_X + BUS2_W + 40f) * (1f - e)
 }
